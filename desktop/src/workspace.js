@@ -260,6 +260,21 @@ function stripHtml(h) {
 
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|html?|xml|log|ya?ml|js|ts|py|java|kt|c|cpp|cs|go|rs|rb|php|sql|css|ini|cfg|toml|srt|vtt)$/i;
 
+/** What in some outgoing text is worth a second look before it leaves (shown on the approval card). */
+function sensitiveScan(text) {
+  const t = String(text || ''); const out = [];
+  const money = t.match(/(?:[$€£¥]|\bR|\bUSD|\bZAR|\bEUR)\s?\d[\d,.\s]*(?:\s?(?:k|m|bn|million|billion))?\b|\b\d[\d,.]*\s?(?:million|billion)\b/gi);
+  if (money) out.push(`money amounts (${[...new Set(money.map((x) => x.trim()))].slice(0, 3).join(', ')})`);
+  if (/\b(revenue|profit|loss|margin|salar(?:y|ies)|payroll|valuation|ebitda|forecast|runway|burn rate|bank balance)\b/i.test(t)) out.push('financial details');
+  const emails = t.match(/[\w.+-]+@[\w-]+\.[\w.]+/g); if (emails) out.push(`email address${emails.length > 1 ? 'es' : ''} (${emails.slice(0, 2).join(', ')})`);
+  if (/(?:\+\d{1,3}[\s-]?)?(?:\(?\d{2,4}\)?[\s-]?){2,4}\d{3,4}\b/.test(t.replace(/\b\d{4}-\d{2}-\d{2}\b/g, '')) && /\d{3}[\s-]?\d{3,4}[\s-]?\d{3,4}/.test(t)) out.push('a phone number');
+  if (/\b\d{13}\b/.test(t)) out.push('what looks like an ID number');
+  if (/\b(?:\d[ -]?){15,16}\b/.test(t)) out.push('what looks like a card number');
+  if (/\b(?:sk-[A-Za-z0-9]{16,}|xox[abpr]-[A-Za-z0-9-]{10,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,})\b/.test(t) || /\b(password|passcode|api key|secret key)\s*[:=]/i.test(t)) out.push('a password or key');
+  if (/\b(confidential|internal only|do not share|nda|under embargo)\b/i.test(t)) out.push('something marked confidential');
+  return out;
+}
+
 // ------------------------------------------------------------------ the bot runtime (extends the task engine)
 
 function makeBotAgent(Base, ws, extraSchemas) {
@@ -733,7 +748,7 @@ ${task ? `\n## Current task\n${task.title}${task.description && task.description
       const where = x ? (x.server.type === 'http' ? (() => { try { return new URL(x.server.url).host; } catch { return x.server.url; } })() : `a program on this PC (${x.server.command})`) : '';
       return { tool: name, title: x ? `${x.server.name}: ${x.tool.title || x.tool.name}` : name, why: lastText.replace(/\s+/g, ' ').trim().slice(0, 240), app: x ? x.server.name : 'Connected app', destination: where,
         content: JSON.stringify(a, null, 2).slice(0, 900), consequence: x ? (x.tool.description || '').slice(0, 220) : '', reversible: risk !== 'high',
-        shares: `The details above are sent to ${where || 'that app'}.`, risk: risk === 'none' ? 'low' : risk, always: risk !== 'high', args: a, bot: bot.id };
+        shares: `The details above are sent to ${where || 'that app'}.`, risk: risk === 'none' ? 'low' : risk, always: risk !== 'high', args: a, bot: bot.id, warn: sensitiveScan(JSON.stringify(a)) };
     }
     const info = TOOL_INFO[name] || { label: name, risk: 'medium' };
     const lastText = whyText(run);
@@ -748,6 +763,7 @@ ${task ? `\n## Current task\n${task.title}${task.description && task.description
       app: info.app || 'Nebula', destination: dest ? String(dest).slice(0, 200) : '', content, consequence: info.consequence || '', reversible: info.reversible !== false,
       shares: name.startsWith('slack_') ? `Sent to Slack (${this.data.slack.team || 'your workspace'}) — everyone in the channel can see it.` : name === 'open_url' ? 'The address is sent to that website.' : name === 'play_music' ? 'The search is sent to Spotify or YouTube Music.' : name === 'delegate_task' ? 'The task and context are shared with that bot.' : 'Nothing leaves this PC.',
       risk: info.risk, always: info.risk !== 'high', args: a, bot: bot.id,
+      warn: ['slack_post', 'delegate_task', 'copy_to_clipboard'].includes(name) ? sensitiveScan(name === 'delegate_task' ? `${a.task} ${a.context || ''}` : a.text) : [],
     };
   }
 
@@ -1222,4 +1238,4 @@ function exportBot(bot, ws) {
     knowledge: bot.knowledge.map((k) => ({ title: k.title, category: k.category, text: ws.knowledgeText(k.id) })) };
 }
 
-module.exports = { Workspace, makeBotAgent, nextRun, describeSchedule, needsApproval, allowedTools, retrieve, chunk, botStatus, personalityText, stripHtml, newBot, fromTemplate, TEMPLATES, CAPABILITIES, AUTONOMY, TOOL_INFO, SKILL_TEMPLATES };
+module.exports = { sensitiveScan, Workspace, makeBotAgent, nextRun, describeSchedule, needsApproval, allowedTools, retrieve, chunk, botStatus, personalityText, stripHtml, newBot, fromTemplate, TEMPLATES, CAPABILITIES, AUTONOMY, TOOL_INFO, SKILL_TEMPLATES };

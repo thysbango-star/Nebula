@@ -7,7 +7,7 @@ const realLoad = Module._load;
 Module._load = function (req, ...rest) { if (req === 'electron') return { shell: { openExternal: async () => {} }, clipboard: { writeText() {}, readText: () => '' } }; return realLoad.call(this, req, ...rest); };
 const { Store } = require('../src/store');
 const { Agent, TOOLS, step, toolMsg } = require('../src/agent');
-const { Workspace } = require('../src/workspace');
+const { Workspace, sensitiveScan } = require('../src/workspace');
 const { emojiFor, mentioned, manifestUrl, SCOPES } = require('../src/slack');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -19,6 +19,8 @@ const B = [{ name: 'Copy Bot' }, { name: 'Research Bot' }];
 assert.deepStrictEqual(mentioned('@Copy Bot can you draft this?', B).map((b) => b.name), ['Copy Bot']);
 assert.deepStrictEqual(mentioned('Research Bot, what did testers say? cc @Copy Bot', B).map((b) => b.name).sort(), ['Copy Bot', 'Research Bot']);
 assert.deepStrictEqual(mentioned('the copy bottle is empty', B), []);
+assert.deepStrictEqual(sensitiveScan('Year one: $8M in revenue. Send to cfo@pendel.com'), ['money amounts ($8M)', 'financial details', 'email address (cfo@pendel.com)']);
+assert.deepStrictEqual(sensitiveScan('The new headphones campaign is live!'), []);
 assert.match(decodeURIComponent(manifestUrl()), /"chat:write.customize"/); assert.ok(SCOPES.includes('reactions:write'));
 
 // ---------------------------------------------------------------- a fake Slack
@@ -74,7 +76,7 @@ function fakeSlack() {
   const rc = ws.mainConv(research.id, true); ws.chat(research.id, rc.id, 'Share the tester feedback in #launch and loop in Copy Bot');
   await until(() => ws.tasks().some((t) => t.botId === research.id && t.status === 'REQUIRES_INPUT'), 4000, 'approval');
   const t = ws.tasks().find((x) => x.botId === research.id && x.status === 'REQUIRES_INPUT');
-  assert.strictEqual(t.input.card.app, 'Slack'); assert.match(t.input.card.destination, /#launch/); assert.match(t.input.card.content, /cc @Copy Bot/); assert.match(t.input.card.shares, /everyone in the channel/);
+  assert.strictEqual(t.input.card.app, 'Slack'); assert.match(t.input.card.destination, /#launch/); assert.match(t.input.card.content, /cc @Copy Bot/); assert.match(t.input.card.shares, /everyone in the channel/); assert.deepStrictEqual(t.input.card.warn, [], 'nothing sensitive in that post');
   assert.strictEqual(slack.posts.length, 0, 'nothing is posted before you allow it');
   ws.answer(t.id, ['Approve']);
   await until(() => slack.posts.length === 1, 4000, 'post');

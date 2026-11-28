@@ -29,6 +29,7 @@
     phoneoff: '<path d="M10.7 13.3a11 11 0 0 1-2.2-2.8L11 9 9 4H5a2 2 0 0 0-2 2 16 16 0 0 0 4.6 10.4M14 16.5l1-1.5 5 2v4a2 2 0 0 1-2 2 16 16 0 0 1-7-2.3M3 3l18 18"/>',
     micoff: '<path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.5 5.3M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/>',
     keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7 14h10"/>',
+    headset: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/><path d="M20 20a3 3 0 0 1-3 2h-3"/>',
     userplus: '<circle cx="9" cy="8" r="4"/><path d="M2 21c1-4 4-6 7-6s6 2 7 6M19 8v6M16 11h6"/>',
     file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>', bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5v14l12-7z"/>',
   };
@@ -251,6 +252,7 @@
     const m = $('main'); m.dataset.mount = `chat:${b.id}`;
     m.innerHTML = `<header class="chead drag"><button class="who nodrag" data-act="panel-tab" data-t="details"><span class="hav"></span><span class="wt"><b></b><span class="sub"></span></span></button><span class="sp"></span>
         <button class="callbtn nodrag" data-act="call" data-id="${b.id}" title="Call ${esc(b.name)}">${I('phone')}<span>Call</span></button>
+        <button class="ib nodrag" data-act="meet" data-id="${b.id}" title="Bring ${esc(b.name)} to a meeting">${I('headset')}</button>
         <button class="ib comp-ic nodrag" data-act="panel-tab" data-t="computer" title="What it's doing on this PC">${I('computer')}</button>
         <button class="ib nodrag" data-act="toggle-panel" title="Details (Ctrl+Shift+,)">${I('panel')}</button>
         <button class="ib nodrag" data-act="bot-menu" data-id="${b.id}">${I('more')}</button></header>
@@ -340,7 +342,7 @@
   }
 
   function msgHtml(m, b, grp) {
-    if (m.role === 'event') return `<div class="ev ${m.kind === 'call' ? 'click' : ''}" ${m.kind === 'call' && m.transcript ? `data-act="call-transcript" data-mid="${m.id}" title="See what was said"` : ''}><span class="dot">${I(m.kind === 'routine' ? 'clock' : m.kind === 'job' ? 'check' : m.kind === 'call' ? 'phone' : 'spark')}</span><span>${esc(m.text)}</span><span class="tm">${clock(m.at)}</span></div>`;
+    if (m.role === 'event') return `<div class="ev ${m.kind === 'call' ? 'click' : ''}" ${m.kind === 'call' && m.transcript ? `data-act="call-transcript" data-mid="${m.id}" title="See what was said"` : ''}><span class="dot">${I(m.kind === 'routine' ? 'clock' : m.kind === 'job' ? 'check' : m.kind === 'call' ? 'phone' : m.kind === 'meeting' ? 'headset' : 'spark')}</span><span>${esc(m.text)}</span><span class="tm">${clock(m.at)}</span></div>`;
     const me = m.role === 'user';
     let text = m.text || ''; let quote = '';
     if (m.replyTo) { const ls = text.split('\n'); let i = 0; while (i < ls.length && ls[i].startsWith('>')) i++; quote = ls.slice(0, i).join(' ').replace(/(^|\s)>\s?/g, ' ').trim(); text = ls.slice(i).join('\n').trim(); }
@@ -371,6 +373,7 @@
       const k = inp.card;
       return `<div class="card ask"><div class="hd">${b ? avHtml(b.shape, b.color, 28, 'need', b.id) : ''}<b>${esc(b?.name || 'Your bot')} ${k.title.includes(': ') && k.app && k.title.startsWith(k.app) ? `wants to use ${esc(k.app)} → ${esc(k.title.slice(k.app.length + 2))}` : `wants to ${esc(k.title.charAt(0).toLowerCase() + k.title.slice(1))}`}</b><span class="risk ${k.risk}">${k.risk} risk</span></div>
         ${!k.reversible ? '<div class="warnl">This can\'t be undone.</div>' : ''}
+        ${k.warn && k.warn.length ? `<div class="warnl sens">Heads up — this includes ${esc(k.warn.join(', '))}. Check it's OK to share.</div>` : ''}
         <dl>${k.why ? `<dt>Why</dt><dd>${esc(k.why)}</dd>` : ''}<dt>App</dt><dd>${esc(k.app)}</dd>${k.destination ? `<dt>Where</dt><dd>${esc(k.destination)}</dd>` : ''}${k.content ? `<dt>Details</dt><dd><pre>${esc(k.content)}</pre></dd>` : ''}${k.consequence ? `<dt>Then</dt><dd>${esc(k.consequence)}</dd>` : ''}<dt>Shared</dt><dd>${esc(k.shares)}</dd></dl>
         <div class="row2"><button class="btn pri" data-act="answer" data-id="${t.id}" data-c="Approve">Allow once</button>${k.always ? `<button class="btn" data-act="answer" data-id="${t.id}" data-c="Always allow" title="Only this action, only for ${esc(b?.name || 'this bot')}">Always allow</button>` : ''}<button class="btn ghost" data-act="edit-approval" data-id="${t.id}">Edit…</button><span class="sp"></span><button class="btn danger" data-act="answer" data-id="${t.id}" data-c="Deny">Deny</button></div></div>`;
     }
@@ -511,6 +514,7 @@
   const MCP_PRESETS = [
     { label: 'Web browser (Playwright)', cfg: { name: 'Browser', type: 'stdio', command: 'npx', args: ['-y', '@playwright/mcp@latest'] }, note: 'Lets a bot open pages, click, type and read them in a real browser window. Needs Node.js.' },
     { label: 'Files in a folder', folder: true, cfg: { name: 'Files', type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem'] }, note: 'Read and write files — only inside the folder you pick. Needs Node.js.' },
+    { label: 'Figma (desktop app)', cfg: { name: 'Figma', type: 'http', url: 'http://127.0.0.1:3845/mcp', headers: {} }, note: 'Lets a bot look at your Figma designs: screenshots, layers, styles and variables of what you select. In the Figma desktop app, open a design file, switch to Dev Mode (Shift+D) and click "Enable desktop MCP server". Needs a Dev or Full seat on a paid Figma plan. Figma doesn\'t let apps edit the canvas this way yet.' },
     { label: 'GitHub', cfg: { name: 'GitHub', type: 'http', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: 'Bearer <YOUR_GITHUB_TOKEN>' } }, note: 'Make a token at github.com → Settings → Developer settings → Personal access tokens, and paste it after “Bearer ”.' },
   ];
   const PLACEHOLDER = /<[^>]+>|your[_-]?|xxx|_here\b|^\s*$|\$\{/i;
@@ -548,6 +552,7 @@
       for (const t of S.tasks.filter((x) => !x.parentId).sort((a, z) => z.updatedAt - a.updatedAt)) if (q && (t.title.toLowerCase().includes(q) || (t.summary || '').toLowerCase().includes(q)) && it.length < 40) it.push({ g: 'Work', html: `${I('bolt')}${esc(t.title)}<small>${esc(bot(t.botId)?.name || '')}</small>`, fn: () => taskDrawer(t.id) });
       if (q) for (const c of S.conversations) for (const m of c.messages) if (m.role !== 'event' && m.text.toLowerCase().includes(q) && it.length < 60) it.push({ g: 'Messages', html: `${I('reply')}${esc(m.text.replace(/\s+/g, ' ').slice(0, 70))}<small>${esc(bot(c.botId)?.name || '')}</small>`, fn: () => { openBot(c.botId); setTimeout(() => A.jump({ mid: m.id }), 160); } });
       for (const b of active()) if (q && (`call ${b.name}`.toLowerCase().includes(q))) it.push({ g: 'Call', html: `${I('phone')}Call ${esc(b.name)}`, fn: () => startCall([b.id]) });
+      for (const b of active()) if (q && (`meeting ${b.name}`.toLowerCase().includes(q) || (q.startsWith('meet') && b.name.toLowerCase().includes(q.slice(5).trim())))) it.push({ g: 'Meeting', html: `${I('headset')}Bring ${esc(b.name)} to a meeting`, fn: () => meetingSetup(b.id) });
       for (const [l, fn] of [['New bot', () => A['new-bot']()], ['Connect apps', () => openSettings('apps')], ['Routines', () => openSettings('routines')], ['Skills', () => openSettings('skills')], ['Activity', () => openSettings('activity')], ['Settings', () => openSettings('general')], ['Replay the intro', () => A.replay()]]) if (!q || l.toLowerCase().includes(q)) it.push({ g: 'Actions', html: `${I('spark')}${l}`, fn });
       let g = ''; $('palRes').innerHTML = it.map((x, i) => `${x.g !== g ? `<div class="grp">${(g = x.g)}</div>` : ''}<button class="it ${i === 0 ? 'on' : ''}" data-i="${i}">${x.html}</button>`).join('') || '<div class="empty">Nothing found.</div>';
       $('palRes').querySelectorAll('.it').forEach((el) => (el.onclick = (e) => { e.stopPropagation(); closeLayer(); it[+el.dataset.i].fn(); }));
@@ -646,7 +651,7 @@
     $('apGo').onclick = async () => { let a; try { a = JSON.parse($('apEdit').value); } catch { toast('That isn\'t valid JSON.', true); return; } closeLayer(); await call('ws:answer', { taskId: d.id, choices: ['Approve'], edited: a }); };
   };
   A.approvals = () => { const ap = S.tasks.filter((t) => t.status === 'REQUIRES_INPUT'); if (!ap.length) { toast('Nothing is waiting for you.'); return; } if (ap.length === 1) { openBot(ap[0].botId); return; } modal(`Waiting for you · ${ap.length}`, ap.map(inputCard).join('')); R.apprOpen = true; };
-  A['bot-menu'] = (d, e) => { const b = bot(d.id); menu(e, [{ label: 'Details', fn: () => A['panel-tab']({ t: 'details' }) }, { label: S.pins.some((p) => p.kind === 'bot' && p.id === b.id) ? 'Unpin' : 'Pin to top', fn: () => call('ws:pin', { kind: 'bot', id: b.id }) }, { label: b.primary ? 'Primary bot ✓' : 'Make primary bot', fn: () => call('ws:bot-act', { id: b.id, act: 'primary' }) }, { label: b.paused ? 'Resume' : 'Pause', fn: () => call('ws:bot-act', { id: b.id, act: b.paused ? 'resume' : 'pause' }) }, { label: 'Export', fn: () => A['bot-act']({ id: b.id, a: 'export' }) }, '-', { label: 'Hide from sidebar', fn: () => A['bot-act']({ id: b.id, a: 'archive' }) }, { label: 'Delete…', danger: true, fn: () => A['bot-delete']({ id: b.id }) }]); };
+  A['bot-menu'] = (d, e) => { const b = bot(d.id); menu(e, [{ label: 'Details', fn: () => A['panel-tab']({ t: 'details' }) }, { label: 'Call', fn: () => startCall([b.id]) }, { label: 'Bring to a meeting…', fn: () => meetingSetup(b.id) }, { label: S.pins.some((p) => p.kind === 'bot' && p.id === b.id) ? 'Unpin' : 'Pin to top', fn: () => call('ws:pin', { kind: 'bot', id: b.id }) }, { label: b.primary ? 'Primary bot ✓' : 'Make primary bot', fn: () => call('ws:bot-act', { id: b.id, act: 'primary' }) }, { label: b.paused ? 'Resume' : 'Pause', fn: () => call('ws:bot-act', { id: b.id, act: b.paused ? 'resume' : 'pause' }) }, { label: 'Export', fn: () => A['bot-act']({ id: b.id, a: 'export' }) }, '-', { label: 'Hide from sidebar', fn: () => A['bot-act']({ id: b.id, a: 'archive' }) }, { label: 'Delete…', danger: true, fn: () => A['bot-delete']({ id: b.id }) }]); };
   A['bot-act'] = async (d) => { const r = await call('ws:bot-act', { id: d.id, act: d.a }); if (!r) return; if (d.a === 'duplicate') { toast('Duplicated.'); if (typeof r === 'string') openBot(r); } if (d.a === 'export') toast('Exported.'); if (d.a === 'archive') { toast('Hidden — find it in Settings → Hidden bots.'); R.bot = null; render(); } if (d.a === 'unarchive') toast('Back in the sidebar.'); };
   A['pin-bot'] = (d) => call('ws:pin', { kind: 'bot', id: d.id });
   A['bot-delete'] = (d) => {
@@ -820,42 +825,47 @@
     C.raf = requestAnimationFrame(tick);
   }
 
-  // --- what you say: the mic, with simple voice-activity detection; you can talk over them to interrupt
-  async function openMic() {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  // --- speech detection shared by calls and meetings: cut a stream into spoken segments, as 16 kHz WAV
+  function toWav16(chunks, sr) {
+    let n = 0; for (const c of chunks) n += c.length; const all = new Float32Array(n); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+    const ratio = sr / 16000; const m = Math.floor(all.length / ratio); const pcm = new Int16Array(m);
+    for (let i = 0; i < m; i++) { const v = all[Math.floor(i * ratio)]; pcm[i] = Math.max(-1, Math.min(1, v)) * 32767; }
+    const buf = new ArrayBuffer(44 + pcm.length * 2); const d = new DataView(buf); const w = (p2, s2) => { for (let i = 0; i < s2.length; i++) d.setUint8(p2 + i, s2.charCodeAt(i)); };
+    w(0, 'RIFF'); d.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 16000, true); d.setUint32(28, 32000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, pcm.length * 2, true);
+    new Int16Array(buf, 44).set(pcm);
+    const u = new Uint8Array(buf); let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  /** o: { onSegment(b64), onStart(), level(rms), off():bool, boost():number, endMs, maxMs } → { stop() } */
+  function speechSegments(stream, o) {
     const ac = new AudioContext(); const src = ac.createMediaStreamSource(stream);
     const proc = ac.createScriptProcessor(2048, 1, 1); src.connect(proc); proc.connect(ac.destination);
     const sr = ac.sampleRate; let floor = 0.008; let speechFrames = 0; let silentMs = 0; let rec = null; let heardMs = 0;
     proc.onaudioprocess = (e) => {
       const x = e.inputBuffer.getChannelData(0); e.outputBuffer.getChannelData(0).fill(0);
-      if (C.muted || !C.on) { C.micLv = 0; rec = null; return; }
-      let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; const rms = Math.sqrt(s / x.length); C.micLv = rms;
+      if (o.off && o.off()) { o.level && o.level(0); rec = null; return; }
+      let s2 = 0; for (let i = 0; i < x.length; i++) s2 += x[i] * x[i]; const rms = Math.sqrt(s2 / x.length); o.level && o.level(rms);
       const ms = (x.length / sr) * 1000;
-      const playing = C.srcs.length > 0;
-      const thr = Math.max(0.014, floor * 3.2) * (playing ? 2.4 : 1); // talk louder than the speakers to interrupt
+      const thr = Math.max(0.012, floor * 3.2) * (o.boost ? o.boost() : 1);
       if (!rec) floor = floor * 0.97 + Math.min(rms, 0.05) * 0.03;
       if (rms > thr) { speechFrames++; silentMs = 0; } else { speechFrames = 0; silentMs += ms; }
-      if (!rec && speechFrames >= 3) { rec = []; heardMs = 0; if (playing) { stopAudio(); call('ws:call-interrupt'); } }
-      if (rec) {
-        rec.push(new Float32Array(x)); heardMs += ms;
-        if (silentMs > 750 || heardMs > 20000) { const chunks = rec; rec = null; if (heardMs - silentMs > 350) sendSpeech(chunks, sr); }
-      }
+      if (!rec && speechFrames >= 3) { rec = []; heardMs = 0; o.onStart && o.onStart(); }
+      if (rec) { rec.push(new Float32Array(x)); heardMs += ms; if (silentMs > (o.endMs || 750) || heardMs > (o.maxMs || 20000)) { const c = rec; rec = null; if (heardMs - silentMs > 350) o.onSegment(toWav16(c, sr)); } }
     };
-    C.mic = { stream, ac, proc, src };
+    return { recording: () => !!rec, stop() { try { proc.disconnect(); src.disconnect(); stream.getTracks().forEach((t) => t.stop()); ac.close(); } catch { /* */ } } };
   }
-  function closeMic() { if (!C.mic) return; try { C.mic.proc.disconnect(); C.mic.src.disconnect(); C.mic.stream.getTracks().forEach((t) => t.stop()); C.mic.ac.close(); } catch { /* */ } C.mic = null; }
-  function sendSpeech(chunks, sr) {
-    // to 16 kHz mono WAV
-    let n = 0; for (const c of chunks) n += c.length; const all = new Float32Array(n); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
-    const ratio = sr / 16000; const m = Math.floor(all.length / ratio); const pcm = new Int16Array(m);
-    for (let i = 0; i < m; i++) { const v = all[Math.floor(i * ratio)]; pcm[i] = Math.max(-1, Math.min(1, v)) * 32767; }
-    const buf = new ArrayBuffer(44 + pcm.length * 2); const d = new DataView(buf); const w = (p, s) => { for (let i = 0; i < s.length; i++) d.setUint8(p + i, s.charCodeAt(i)); };
-    w(0, 'RIFF'); d.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 16000, true); d.setUint32(28, 32000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, pcm.length * 2, true);
-    new Int16Array(buf, 44).set(pcm);
-    const u = new Uint8Array(buf); let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
-    C.lines = C.lines || []; const caps = $('callCaps'); if (caps) caps.insertAdjacentHTML('beforeend', '<p class="user pending"><b>You</b>…</p>');
-    call('ws:call-hear', { b64: btoa(bin) }).then(() => document.querySelector('#callCaps .pending')?.remove());
+
+  // --- what you say: the mic, with simple voice-activity detection; you can talk over them to interrupt
+  async function openMic() {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    C.mic = speechSegments(stream, {
+      off: () => C.muted || !C.on, level: (v) => { C.micLv = v; },
+      boost: () => (C.srcs.length ? 2.4 : 1), // talk louder than the speakers to interrupt
+      onStart: () => { if (C.srcs.length) { stopAudio(); call('ws:call-interrupt'); } },
+      onSegment: (b64) => { const caps = $('callCaps'); if (caps) caps.insertAdjacentHTML('beforeend', '<p class="user pending"><b>You</b>…</p>'); call('ws:call-hear', { b64 }).then(() => document.querySelector('#callCaps .pending')?.remove()); },
+    });
   }
+  function closeMic() { if (C.mic) { C.mic.stop(); C.mic = null; } }
 
   // --- what they say: WAV clips played in order, the speaker's tile pulsing with the sound
   function ensureOut() { if (!C.ac) { C.ac = new AudioContext(); C.out = C.ac.createGain(); C.an = C.ac.createAnalyser(); C.an.fftSize = 512; C.out.connect(C.an); C.an.connect(C.ac.destination); } return C.ac; }
@@ -894,10 +904,81 @@
   A['voice-hear'] = async () => { const b = bot(R.bot); const v = voiceOfBot(b); toast('Getting the voice…'); const clips = await call('ws:voice-preview', { name: b.name, ...v }); if (Array.isArray(clips)) { C.on = true; for (const c of clips) await playClip(b.id, c); const total = C.next; setTimeout(() => { if (!$('call')) C.on = false; }, Math.max(0, (total - (C.ac?.currentTime || 0)) * 1000) + 300); } };
   A['call-transcript'] = (d) => { const b = bot(R.bot); const m = conv(b?.mainCid)?.messages.find((x) => x.id === d.mid); if (m && m.transcript) modal('Call transcript', `<pre class="pre">${esc(m.transcript)}</pre>`, '', 'xl'); };
 
+  // ---------------------------------------------------------------- meetings: a bot listens with you, then writes the notes
+  const M = { on: false, st: null, sys: null, mic: null, lv: { you: 0, others: 0 }, paused: false, t: 0, raf: 0, audioNote: '' };
+  function meetingSetup(botId) {
+    const b = bot(botId || R.bot); if (!b) return;
+    modal(`Bring ${esc(b.name)} to a meeting`, `<p class="helpl" style="margin-top:0">${esc(b.name)} listens on this PC — the meeting's sound and your mic — and writes a live transcript. Ask it things while the meeting runs. When you end, it writes the notes in its chat. It doesn't join the call: nobody else sees or hears it.</p>
+      <div class="field"><label>Meeting name</label><input type="text" id="mtTitle" placeholder="e.g. Launch standup"></div>
+      <div class="opt on" data-act="toggle-self" id="mtSys"><span class="box"></span><div><b>Listen to the meeting's sound</b><small>Whatever plays on this PC (Zoom, Meet, Teams…). Windows asks Nebula for the screen's sound — nothing is recorded to disk.</small></div></div>
+      <div class="opt on" data-act="toggle-self" id="mtMic"><span class="box"></span><div><b>Listen to my mic</b><small>So your own words are in the notes. Headphones keep the two apart.</small></div></div>
+      <div class="note warn">Tell the others you're transcribing — in many places the law requires everyone's consent.</div>`,
+      `<button class="btn" data-act="close">Cancel</button><button class="btn pri" id="mtGo">Start listening</button>`);
+    $('mtGo').onclick = () => { const o = { title: $('mtTitle').value.trim() || 'Meeting', sys: $('mtSys').classList.contains('on'), mic: $('mtMic').classList.contains('on') }; closeLayer(); startMeeting(b.id, o); };
+  }
+  async function startMeeting(botId, o) {
+    if (C.on) { toast('End the call first.', true); return; }
+    if (!o.sys && !o.mic) { toast('Pick at least one thing to listen to.', true); return; }
+    const st = await call('ws:meet-start', { botId, title: o.title }); if (!st || typeof st !== 'object') return;
+    Object.assign(M, { on: true, st, paused: false, lines: [], audioNote: '' });
+    const el = document.createElement('aside'); el.id = 'meet'; el.className = 'meet'; document.body.appendChild(el); drawMeet(); requestAnimationFrame(() => el.classList.add('in'));
+    const seg = (who) => ({ off: () => !M.on || M.paused, level: (v) => { M.lv[who] = v; }, endMs: 900, maxMs: 25000,
+      boost: () => (who === 'you' && M.sys && M.sys.recording() ? 2.5 : 1), // the speakers bleeding into the mic
+      onSegment: (b64) => { M.pending = (M.pending || 0) + 1; drawMeetStatus(); call('ws:meet-hear', { who, b64 }).finally(() => { M.pending--; drawMeetStatus(); }); } });
+    if (o.sys) {
+      try {
+        const ds = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        ds.getVideoTracks().forEach((t) => t.stop());
+        if (ds.getAudioTracks().length) M.sys = speechSegments(new MediaStream(ds.getAudioTracks()), seg('others'));
+        else M.audioNote = 'This system doesn\'t share the meeting\'s sound with apps — keep your speakers on so the mic hears everyone.';
+      } catch { M.audioNote = 'Nebula couldn\'t get the meeting\'s sound — using your mic only.'; }
+    }
+    if (o.mic || !M.sys) {
+      try { M.mic = speechSegments(await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }), seg('you')); }
+      catch { M.audioNote = `${M.audioNote ? `${M.audioNote} ` : ''}The microphone isn't available.`; }
+    }
+    if (!M.sys && !M.mic) { toast('Nebula can\'t hear anything — check microphone permissions.', true); endMeeting(true); return; }
+    drawMeet();
+    M.t = setInterval(() => { const t = $('meetTime'); if (t) { const s2 = Math.round((Date.now() - M.st.startedAt) / 1000); t.textContent = `${Math.floor(s2 / 60)}:${String(s2 % 60).padStart(2, '0')}`; } }, 1000);
+    const tick2 = () => { if (!M.on) return; for (const k of ['you', 'others']) { const e2 = document.querySelector(`#meet .mtr[data-k="${k}"] i`); if (e2) e2.style.transform = `scaleX(${Math.min(1, M.lv[k] * 14).toFixed(3)})`; } M.raf = requestAnimationFrame(tick2); }; tick2();
+  }
+  async function endMeeting(quiet) {
+    if (!M.on) return; M.on = false; clearInterval(M.t); cancelAnimationFrame(M.raf);
+    for (const k of ['sys', 'mic']) if (M[k]) { M[k].stop(); M[k] = null; }
+    const el = $('meet'); if (el) { el.classList.remove('in'); setTimeout(() => el.remove(), 250); }
+    const r = await call('ws:meet-end');
+    if (!quiet && r && typeof r === 'object') { toast(r.lines ? `${r.bot || 'Your bot'} is writing the notes.` : 'Nothing was heard, so there are no notes.'); openBot(M.st.botId); }
+  }
+  function drawMeet() {
+    const el = $('meet'); if (!el || !M.st) return; const b = bot(M.st.botId);
+    el.innerHTML = `<header><span class="avh">${b ? avHtml(b.shape, b.color, 34, 'work', b.id) : ''}</span><div class="t"><b>${esc(M.st.title)}</b><small>${esc(b ? b.name : '')} is listening · <span id="meetTime">0:00</span></small></div><button class="ib" data-act="meet-min" title="Make it small">${I('panel')}</button></header>
+      <div class="mtrs">${M.sys ? '<span class="mtr" data-k="others">Meeting<b><i></i></b></span>' : ''}${M.mic ? '<span class="mtr" data-k="you">You<b><i></i></b></span>' : ''}<span class="mst" id="meetSt"></span></div>
+      ${M.audioNote ? `<div class="note warn">${esc(M.audioNote)}</div>` : ''}
+      <div class="mtx" id="meetTx">${(M.lines || []).map(lineHtml).join('') || '<div class="empty">Listening… the transcript appears here as people talk.</div>'}</div>
+      <div class="mask"><input id="meetAsk" placeholder="Ask ${esc(b ? b.name : 'your bot')} about the meeting…" autocomplete="off"><button class="send" data-act="meet-ask">${I('send')}</button></div>
+      <footer><button class="btn" data-act="meet-pause">${M.paused ? `${I('play')}Resume` : `${I('pause')}Pause`}</button><span class="sp"></span><button class="btn pri" data-act="meet-end">End & write notes</button></footer>`;
+    const tx = $('meetTx'); tx.scrollTop = tx.scrollHeight; drawMeetStatus();
+  }
+  function lineHtml(l) { return l.q ? `<div class="mq"><b>You asked</b>${esc(l.q)}<div class="ma">${esc(l.a || '…')}</div></div>` : `<p class="${l.who}"><time>${esc(l.t || '')}</time><b>${l.who === 'you' ? 'You' : 'Others'}</b>${esc(l.text)}</p>`; }
+  function drawMeetStatus() { const e2 = $('meetSt'); if (e2) e2.textContent = M.paused ? 'Paused' : M.pending ? 'Writing down…' : ''; }
+  api.on('ws:meet', (ev) => {
+    if (!M.on || !ev) return; M.lines = M.lines || [];
+    if (ev.type === 'line') { M.lines.push(ev.line); const tx = $('meetTx'); if (tx) { const near = tx.scrollHeight - tx.scrollTop - tx.clientHeight < 60; tx.querySelector('.empty')?.remove(); tx.insertAdjacentHTML('beforeend', lineHtml(ev.line)); if (near) tx.scrollTop = tx.scrollHeight; } }
+  });
+  A.meet = (d) => meetingSetup(d.id || R.bot);
+  A['meet-end'] = () => endMeeting();
+  A['meet-pause'] = () => { M.paused = !M.paused; call('ws:meet-pause', { paused: M.paused }); drawMeet(); };
+  A['meet-min'] = () => $('meet')?.classList.toggle('mini');
+  A['meet-ask'] = async () => {
+    const v = $('meetAsk').value.trim(); if (!v) return; $('meetAsk').value = '';
+    const item = { q: v, a: '' }; M.lines.push(item); const tx = $('meetTx'); tx.insertAdjacentHTML('beforeend', lineHtml(item)); tx.scrollTop = tx.scrollHeight; const node = tx.lastElementChild;
+    const a = await call('ws:meet-ask', { q: v }); item.a = typeof a === 'string' ? a : 'I couldn\'t answer that just now.'; node.querySelector('.ma').textContent = item.a; tx.scrollTop = tx.scrollHeight;
+  };
+
   // ---------------------------------------------------------------- events
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]'); if (!el) return;
-    if (!document.getElementById('app').contains(el) && !$('layer').contains(el) && !($('call') && $('call').contains(el))) return; // onboarding has its own handlers
+    if (!document.getElementById('app').contains(el) && !$('layer').contains(el) && !($('call') && $('call').contains(el)) && !($('meet') && $('meet').contains(el))) return; // onboarding has its own handlers
     const f = A[el.dataset.act]; if (!f) return;
     if (el.dataset.act !== 'scrim') e.stopPropagation();
     f(el.dataset, { currentTarget: el, target: e.target });
@@ -918,6 +999,7 @@
     if (t.id === 'composer' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (t.value.trim()) A.send(); else if ($('sendBtn').dataset.act === 'stop-chat') A['stop-chat'](); return; }
     if (t.id === 'crName' && e.key === 'Enter') { A['create-go'](); return; }
     if (t.id === 'callType' && e.key === 'Enter') { A['call-type-send'](); return; }
+    if (t.id === 'meetAsk' && e.key === 'Enter') { A['meet-ask'](); return; }
     if (t.id === 'nmIn' && e.key === 'Enter') { t.blur(); return; }
     if (t.id === 'steerIn' && e.key === 'Enter') { A.steer({ id: R.task }); return; }
     if (t.id?.startsWith('ans-') && e.key === 'Enter') { A['answer-text']({ id: t.id.slice(4) }); return; }
@@ -958,7 +1040,7 @@
       else { const c = Math.random() < 0.5 ? 'lk-l' : 'lk-r'; el.classList.add(c); setTimeout(() => el.classList.remove(c), 1400 + Math.random() * 1200); }
     }
   }, 1700);
-  window.__nb = { get S() { return S; }, R, render };
+  window.__nb = { get S() { return S; }, R, render, speechSegments };
   api.invoke('ws:init').then((s) => {
     S = s; applyTheme();
     if (!S.profile.onboarded) { window.NBOnboarding.start(S.profile.name || ''); return; }
