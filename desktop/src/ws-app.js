@@ -116,7 +116,7 @@
   function md(text) {
     if (mdCache.has(text)) return mdCache.get(text);
     const blocks = []; let s = String(text || '');
-    s = s.replace(/```(\w*)\n?([\s\S]*?)```/g, (_m, _l, code) => { blocks.push(`<pre><code>${esc(code.replace(/\n$/, ''))}</code></pre>`); return `\u0000${blocks.length - 1}\u0000`; });
+    s = s.replace(/```(\w*)\n?([\s\S]*?)```/g, (_m, lang, code) => { blocks.push(lang === 'chart' ? chartHtml(code) : `<pre><code>${esc(code.replace(/\n$/, ''))}</code></pre>`); return `\u0000${blocks.length - 1}\u0000`; });
     s = s.replace(/\[Attached file: ([^\]]+)\]\n\u0000(\d+)\u0000/g, (_m, name, i) => { blocks[i] = `<details><summary>📎 ${esc(name)}</summary>${blocks[i]}</details>`; return `\u0000${i}\u0000`; });
     const inline = (x) => esc(x).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a data-act="url" data-url="$2">$1</a>').replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a data-act="url" data-url="$2">$2</a>');
@@ -141,6 +141,36 @@
     const html = out.join('').replace(/\u0000(\d+)\u0000/g, (_m, n) => blocks[n]);
     if (mdCache.size > 600) mdCache.clear();
     mdCache.set(text, html); return html;
+  }
+
+  // ---------------------------------------------------------------- charts a bot sends (```chart JSON)
+  const SERIES = ['#7A3CFF', '#22B8CF', '#F59E0B', '#EF4444', '#10B981', '#EC4899'];
+  function chartHtml(src) {
+    let c; try { c = JSON.parse(src); } catch { return `<pre><code>${esc(src)}</code></pre>`; }
+    const labels = (c.labels || []).map(String).slice(0, 40); const series = (c.series || []).filter((x) => Array.isArray(x.values)).slice(0, 6);
+    if (!labels.length || !series.length) return `<pre><code>${esc(src)}</code></pre>`;
+    const W = 560, H = 240, L = 44, Rr = 14, T = 16, Bm = 34; const iw = W - L - Rr; const ih = H - T - Bm;
+    const vals = series.flatMap((x) => x.values.map(Number).filter(Number.isFinite));
+    let lo = Math.min(0, ...vals); let hi = Math.max(...vals, 1); const span = hi - lo || 1; const step = Math.pow(10, Math.floor(Math.log10(span / 4))); const nice = [1, 2, 2.5, 5, 10].map((k) => k * step).find((k) => span / k <= 5) || step * 10;
+    lo = Math.floor(lo / nice) * nice; hi = Math.ceil(hi / nice) * nice;
+    const y = (v) => T + ih - ((v - lo) / (hi - lo || 1)) * ih; const n = labels.length; const unit = esc(c.unit || '');
+    const fmt = (v) => `${Math.abs(v) >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : +(+v).toFixed(2)}${unit}`;
+    let g = '';
+    for (let v = lo; v <= hi + 1e-9; v += nice) g += `<line x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" class="ax">${fmt(v)}</text>`;
+    const every = Math.ceil(n / 8);
+    let body = '';
+    if (c.type === 'bar') {
+      const gw = iw / n; const bw = Math.min(34, (gw * 0.72) / series.length);
+      labels.forEach((lb, i) => { series.forEach((sr, k) => { const v = +sr.values[i]; if (!Number.isFinite(v)) return; const x = L + gw * i + (gw - bw * series.length) / 2 + k * bw; body += `<rect x="${x}" y="${Math.min(y(v), y(0))}" width="${bw - 2}" height="${Math.abs(y(0) - y(v))}" rx="3" fill="${SERIES[k]}"><title>${esc(sr.name || '')} · ${esc(lb)}: ${fmt(v)}</title></rect>`; }); if (i % every === 0) body += `<text x="${L + gw * i + gw / 2}" y="${H - 12}" text-anchor="middle" class="ax">${esc(lb.slice(0, 12))}</text>`; });
+    } else {
+      const x = (i) => L + (n === 1 ? iw / 2 : (iw * i) / (n - 1));
+      series.forEach((sr, k) => { const pts = sr.values.map((v, i) => (Number.isFinite(+v) ? [x(i), y(+v), +v, i] : null)).filter(Boolean); if (!pts.length) return;
+        body += `${k === 0 ? `<path d="M${pts[0][0]},${y(lo)} ${pts.map((p) => `L${p[0]},${p[1]}`).join(' ')} L${pts[pts.length - 1][0]},${y(lo)} Z" fill="${SERIES[k]}" opacity=".07"/>` : ''}<polyline points="${pts.map((p) => `${p[0]},${p[1]}`).join(' ')}" fill="none" stroke="${SERIES[k]}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+        body += pts.map((p) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="var(--surface)" stroke="${SERIES[k]}" stroke-width="2"><title>${esc(sr.name || '')} · ${esc(labels[p[3]])}: ${fmt(p[2])}</title></circle>`).join(''); });
+      labels.forEach((lb, i) => { if (i % every === 0 || i === n - 1) body += `<text x="${x(i)}" y="${H - 12}" text-anchor="middle" class="ax">${esc(lb.slice(0, 12))}</text>`; });
+    }
+    const legend = series.length > 1 || series[0].name ? `<div class="lg">${series.map((sr, k) => `<span><i style="background:${SERIES[k]}"></i>${esc(sr.name || '')}</span>`).join('')}</div>` : '';
+    return `<figure class="chart">${c.title ? `<figcaption>${esc(c.title)}</figcaption>` : ''}${legend}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.title || 'Chart')}">${g}${body}</svg>${c.source ? `<div class="src">Source: ${esc(c.source)}</div>` : ''}</figure>`;
   }
 
   // ---------------------------------------------------------------- overlays
@@ -490,8 +520,23 @@
       <div class="helpl">${tools.length} actions · used by ${(s.botsUsing || []).map((id) => esc(bot(id)?.name || '')).join(', ') || 'no bots yet (switch it on in a bot\'s Details)'}</div>
       ${open ? `<div class="tools">${tools.map((t) => { const c = (s.toolCfg || {})[t.name] || { on: true, risk: t.risk }; return `<div class="kvr"><div class="t"><b>${esc(t.title || t.name)}</b><small>${esc((t.description || '').slice(0, 120))}</small></div><select data-act-change="mcp-risk" data-id="${s.id}" data-t="${esc(t.name)}">${['none', 'low', 'medium', 'high'].map((r) => `<option value="${r}" ${(c.risk || t.risk) === r ? 'selected' : ''}>${{ none: 'Read-only', low: 'Low risk', medium: 'Ask (medium)', high: 'Always ask' }[r]}</option>`).join('')}</select>${sw(c.on !== false, 'mcp-tool', `data-id="${s.id}" data-t="${esc(t.name)}"`)}</div>`; }).join('')}</div>` : ''}
       <div class="row2">${tools.length ? `<button class="btn" data-act="mcp-open" data-id="${s.id}">${open ? 'Hide actions' : 'Choose actions'}</button>` : ''}<button class="btn" data-act="mcp-do" data-a="connect" data-id="${s.id}">${I('retry')}Reconnect</button><button class="btn" data-act="mcp-edit" data-id="${s.id}">Edit</button><button class="btn" data-act="mcp-do" data-a="toggle" data-id="${s.id}">${s.enabled === false ? 'Turn on' : 'Turn off'}</button><button class="btn danger" data-act="mcp-remove" data-id="${s.id}">Remove</button></div></div>`; }).join('')}
+    ${slackCard()}
     <div class="field top"><label>Quick add</label><div class="row2">${MCP_PRESETS.map((p, i) => `<button class="btn" data-act="mcp-preset" data-i="${i}">${I('plus')}${esc(p.label)}</button>`).join('')}</div></div>
     <div class="note">Built in for every bot (switch per bot in Details): web search, files (Word, Excel, PowerPoint, PDF), apps and links on this PC, music, timers, clipboard, the auto-clicker, and working with other bots. One-click sign-in for Gmail, Calendar and Slack is coming with your Nebula account — until then, most of those apps have an MCP server on mcp.so.</div>`;
+
+  // Slack: one app for all your bots; each posts under its own name.
+  function slackCard() {
+    const k = S.slack || {}; const on = k.status === 'connected';
+    const users = active().filter((b) => (b.caps || []).includes('slack')).map((b) => esc(b.name));
+    return `<div class="card mcpc slackc"><div class="hd"><span class="slogo">${SLACK_LOGO}</span><div class="t"><b>Slack</b><div class="helpl">${on ? `${esc(k.team)} · ${k.channels.length} channel${k.channels.length === 1 ? '' : 's'} · posts as each bot's own name` : 'Bots post, read and react in your channels — and tag each other into work.'}</div></div>${on ? '<span class="pill ok">Connected</span>' : k.status === 'error' ? '<span class="pill bad">Problem</span>' : k.status === 'connecting' ? '<span class="pill run">Connecting…</span>' : ''}</div>
+      ${k.status === 'error' && k.error ? `<div class="note warn">${esc(k.error)}</div>` : ''}
+      ${on ? `<div class="helpl">Channels: ${k.channels.length ? k.channels.map((c) => `#${esc(c.name)}`).join(', ') : 'none yet — in Slack, type <b>/invite @Nebula Bots</b> in a channel, then press Refresh.'}</div><div class="helpl">Bots using it: ${users.join(', ') || 'none yet — switch on “Slack” in a bot\'s Details → Tools.'}</div>
+        <div class="row2"><button class="btn" data-act="slack-do" data-a="refresh">${I('retry')}Refresh channels</button><button class="btn" data-act="slack-do" data-a="check">Check for mentions now</button><button class="btn danger" data-act="slack-off">Disconnect</button></div>`
+      : `<ol class="steps2"><li><button class="btn brand" data-act="url" data-url="${esc(k.manifestUrl || '')}">${I('plus')}Create the Nebula Bots app in Slack</button><span class="helpl">Opens Slack with everything filled in. Pick your workspace, press Create, then <b>Install to Workspace</b>.</span></li>
+        <li>Copy the <b>Bot User OAuth Token</b> (OAuth &amp; Permissions — it starts with xoxb-) and paste it here:<div class="row2"><input type="password" id="slackTok" placeholder="xoxb-…" autocomplete="off"><button class="btn pri" data-act="slack-connect">Connect</button></div></li>
+        <li class="helpl">In each Slack channel the bots should use, type <b>/invite @Nebula Bots</b>.</li></ol>`}</div>`;
+  }
+  const SLACK_LOGO = '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#E01E5A" d="M5 15a2 2 0 1 1-2-2h2v2zm1 0a2 2 0 1 1 4 0v5a2 2 0 1 1-4 0v-5z"/><path fill="#36C5F0" d="M9 5a2 2 0 1 1 2-2v2H9zm0 1a2 2 0 1 1 0 4H4a2 2 0 1 1 0-4h5z"/><path fill="#2EB67D" d="M19 9a2 2 0 1 1 2 2h-2V9zm-1 0a2 2 0 1 1-4 0V4a2 2 0 1 1 4 0v5z"/><path fill="#ECB22E" d="M15 19a2 2 0 1 1-2 2v-2h2zm0-1a2 2 0 1 1 0-4h5a2 2 0 1 1 0 4h-5z"/></svg>';
 
   // ---------------------------------------------------------------- palette (Ctrl+K)
   function openPalette() {
@@ -542,6 +587,9 @@
 
   // ---------------------------------------------------------------- actions
   const A = {};
+  A['slack-connect'] = async () => { const v = $('slackTok').value.trim(); if (!v) { toast('Paste the token first.', true); return; } const r = await call('ws:slack', { act: 'connect', token: v }); if (r) toast(`Slack connected — ${r.team}.`); };
+  A['slack-do'] = async (d) => { const r = await call('ws:slack', { act: d.a }); if (d.a === 'check' && typeof r === 'number') toast(r ? `${r} mention${r === 1 ? '' : 's'} handed to your bots.` : 'No new mentions.'); };
+  A['slack-off'] = () => confirmBox('Disconnect Slack?', 'Bots stop reading and posting in Slack and the token is deleted from this PC. The Slack app stays in your workspace until you remove it there.', 'Disconnect', () => call('ws:slack', { act: 'disconnect' }));
   A.bot = (d) => openBot(d.id);
   A.close = () => closeLayer();
   A.scrim = (_d, e) => { if (e.target.classList.contains('scrim')) closeLayer(); };

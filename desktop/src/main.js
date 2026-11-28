@@ -688,6 +688,7 @@ function wireWorkspace() {
     return 'ok';
   }));
   ipcMain.handle('ws:mcp', safe(({ act, ...a }) => W().mcpAct(act, a)));
+  ipcMain.handle('ws:slack', safe(({ act, ...a }) => W().slackAct(act, a)));
   ipcMain.handle('ws:mcp-parse', safe(({ text }) => require('./mcp').parseConfig(text)));
   ipcMain.handle('ws:mcp-folder', safe(async () => { const r = await dialog.showOpenDialog(wsWin, { properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0]; }));
   ipcMain.handle('ws:mcp-check', safe(async () => {
