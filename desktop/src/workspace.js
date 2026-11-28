@@ -13,6 +13,7 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { id } = require('./store');
 const { McpHub } = require('./mcp');
+const { SlackHub } = require('./slack');
 
 // ------------------------------------------------------------------ catalogue
 
@@ -34,6 +35,10 @@ const TOOL_INFO = {
   play_music: { risk: 'medium', label: 'Find music', app: 'Spotify / YouTube Music', reversible: true, consequence: 'Spotify or YouTube Music opens with a search.' },
   copy_to_clipboard: { risk: 'medium', label: 'Replace the clipboard', app: 'Clipboard', reversible: false, consequence: 'Whatever is on your clipboard now is replaced.' },
   autoclicker: { risk: 'high', label: 'Auto-click', app: 'Mouse', reversible: false, consequence: 'Nebula clicks wherever your mouse pointer is until stopped.' },
+  slack_channels: { risk: 'none', label: 'List Slack channels', app: 'Slack' },
+  slack_read: { risk: 'none', label: 'Read Slack', app: 'Slack' },
+  slack_post: { risk: 'medium', label: 'Post in Slack', app: 'Slack', reversible: false, consequence: 'The message appears in Slack under this bot\'s name, for everyone in the channel.' },
+  slack_react: { risk: 'low', label: 'React in Slack', app: 'Slack', reversible: true, consequence: 'An emoji reaction is added to the message.' },
   delegate_task: { risk: 'low', label: 'Hand work to another bot', app: 'Workspace', reversible: true, consequence: 'Another bot starts a task with the context given.' },
 };
 
@@ -46,6 +51,7 @@ const CAPABILITIES = [
   { id: 'timer', label: 'Timers', desc: 'Start countdowns in the island.', tools: ['set_timer'] },
   { id: 'clipboard', label: 'Clipboard', desc: 'Put text on your clipboard.', tools: ['copy_to_clipboard'] },
   { id: 'clicker', label: 'Auto-clicker', desc: 'R3cket auto-click where your pointer is.', tools: ['autoclicker'] },
+  { id: 'slack', label: 'Slack', desc: 'Post, read and react in Slack under its own name.', tools: ['slack_channels', 'slack_read', 'slack_post', 'slack_react'] },
   { id: 'delegate', label: 'Work with other bots', desc: 'Hand parts of a task to bots you allow.', tools: ['delegate_task'] },
 ];
 const CORE_TOOLS = ['plan', 'ask_user', 'finish_task', 'search_knowledge', 'remember', 'update_self', 'create_routine', 'manage_routine'];
@@ -261,6 +267,7 @@ function makeBotAgent(Base, ws, extraSchemas) {
   return class BotAgent extends Base {
     botFor(run) { const c = this.store.conversation(run.cid); return c && ws.bot(c.botId); }
     isAction(name) { return name === 'delegate_task' || name.startsWith('mcp__'); }
+    tidy(s) { return String(s).replace(/【[^】]*】/g, '').trim(); } // bots' chats render Markdown, code and charts
 
     toolsFor(run) {
       const bot = this.botFor(run); if (!bot) return TOOLS;
@@ -284,6 +291,8 @@ function makeBotAgent(Base, ws, extraSchemas) {
     }
 
     labelFor(name, a) {
+      if (name === 'slack_post') return `Posting in Slack #${String(a.channel || '').replace(/^#/, '')}…`;
+      if (name === 'slack_read') return `Reading Slack #${String(a.channel || '').replace(/^#/, '')}…`;
       if (name === 'search_knowledge') return 'Searching its knowledge…';
       if (name === 'remember') return 'Saving to memory…';
       if (name === 'delegate_task') return `Handing work to ${a.bot}…`;
@@ -312,6 +321,7 @@ function makeBotAgent(Base, ws, extraSchemas) {
         return { content: JSON.stringify({ ok: true, verified: true, result: 'Saved.' }), step: run.taskId ? step('Saved a memory', true, true, text.slice(0, 80)) : null };
       }
       if (name === 'delegate_task') return ws.delegate(bot, a, run);
+      if (name.startsWith('slack_')) return ws.slackExec(bot, name, a, run);
       if (name === 'update_self') return ws.updateSelf(bot, a, run);
       if (name === 'create_routine') return ws.routineFromChat(bot, a, run);
       if (name === 'manage_routine') return ws.manageRoutineFromChat(bot, a, run);
@@ -406,11 +416,15 @@ class Workspace extends EventEmitter {
     this.kDir = path.join(this.dir, 'Workspace', 'knowledge');
     try { fs.mkdirSync(this.kDir, { recursive: true }); } catch { /* */ }
     this.data = { v: 1, profile: { name: '', heard: '', work: '', team: '', onboarded: false }, settings: { proactivity: 'balanced', quietFrom: '22:00', quietTo: '07:00', notifyOn: true },
-      bots: [], skills: [], routines: [], teams: [], activity: [], pins: [], dismissed: [], mcp: [] };
+      bots: [], skills: [], routines: [], teams: [], activity: [], pins: [], dismissed: [], mcp: [], slack: {} };
     try { const d = JSON.parse(fs.readFileSync(this.file, 'utf8')); this.data = { ...this.data, ...d, profile: { ...this.data.profile, ...d.profile }, settings: { ...this.data.settings, ...d.settings } }; } catch { /* first run */ }
     this.running = new Set();
     this.kCache = new Map();
     if (!Array.isArray(this.data.mcp)) this.data.mcp = [];
+    if (!this.data.slack || typeof this.data.slack !== 'object') this.data.slack = {};
+    this.slack = new SlackHub({ get: () => this.data.slack, save: () => this.save(), encrypt: this.encrypt || ((x) => x), decrypt: this.decrypt || ((x) => x), fetch: this.fetchImpl || ((...a) => fetch(...a)),
+      changed: () => this.changed(), bots: () => this.data.bots.filter((b) => !b.archived && !b.draft && !b.paused && (b.caps || []).includes('slack')), deliver: (bot, m) => this.slackDeliver(bot, m) });
+    if (this.data.slack.token && this.data.slack.status === 'connected' && this.slackAutoStart !== false) this.slack.start();
     this.mcp = new McpHub({ list: () => this.data.mcp, save: () => this.save(), encrypt: this.encrypt || ((s) => s), decrypt: this.decrypt || ((s) => s), fetch: this.fetchImpl });
     this.mcp.on('change', () => this.changed());
     if (this.mcpAutoConnect !== false) setTimeout(() => this.mcp.connectAll(), 2500).unref?.();
@@ -428,6 +442,10 @@ class Workspace extends EventEmitter {
         day_of_month: { type: 'integer' }, date: { type: 'string', description: 'YYYY-MM-DD for once/yearly' }, every_minutes: { type: 'integer', description: 'interval only, >= 15' } }, ['name', 'instructions', 'type']),
       fnSchema('manage_routine', 'List, pause, resume, run now or delete your routines.', {
         action: { type: 'string', enum: ['list', 'pause', 'resume', 'run', 'delete'] }, name: { type: 'string', description: 'Routine name (not needed for list)' } }, ['action']),
+      fnSchema('slack_channels', 'List the Slack channels you can read and post in.', {}, []),
+      fnSchema('slack_read', 'Read the latest messages in a Slack channel (oldest first, with who wrote them and each message\'s ts).', { channel: { type: 'string', description: 'Channel name (without #) or id' }, limit: { type: 'integer', description: '1-50, default 20' } }, ['channel']),
+      fnSchema('slack_post', 'Post a message in Slack under your own name. To ask another bot, write @ and their name, e.g. "@Copy Bot can you draft this?". Reply in a thread by giving thread_ts.', { channel: { type: 'string', description: 'Channel name (without #) or id' }, text: { type: 'string', description: 'The message (Slack formatting)' }, thread_ts: { type: 'string', description: 'Optional: the ts of the message to reply under' } }, ['channel', 'text']),
+      fnSchema('slack_react', 'Add an emoji reaction to a Slack message (e.g. "thumbsup", "eyes", "white_check_mark").', { channel: { type: 'string' }, ts: { type: 'string', description: 'The message ts' }, emoji: { type: 'string', description: 'Emoji name without colons' } }, ['channel', 'ts', 'emoji']),
       fnSchema('delegate_task', 'Hand part of the work to another bot and wait for its result. Give full context — it cannot see this conversation.', {
         bot: { type: 'string', description: 'The bot\'s name' }, task: { type: 'string', description: 'What it must do' }, context: { type: 'string', description: 'Everything it needs to know' },
         expected_output: { type: 'string', description: 'What to hand back' }, deadline: { type: 'string', description: 'Optional' } }, ['bot', 'task']),
@@ -442,7 +460,37 @@ class Workspace extends EventEmitter {
     setTimeout(() => { this.tick(); for (const b of this.data.bots) this.pump(b.id); }, 3000).unref?.();
   }
 
-  close() { clearInterval(this.timer); try { this.mcp.closeAll(); } catch { /* */ } }
+  close() { clearInterval(this.timer); try { this.mcp.closeAll(); } catch { /* */ } try { this.slack.stop(); } catch { /* */ } }
+
+  // ------------------------------------------------------------ Slack
+  async slackExec(bot, name, a, run) {
+    const { step } = this.engine; const ok = (result, label, detail) => ({ content: JSON.stringify({ ok: true, verified: true, result }), step: run.taskId && label ? step(label, true, true, detail || '') : null });
+    const fail = (e, label) => ({ content: JSON.stringify({ ok: false, result: e.message }), step: run.taskId && label ? step(label, false, false, e.message.slice(0, 140)) : null });
+    if (!this.slack.connected()) return { content: JSON.stringify({ ok: false, result: 'Slack isn\'t connected. The user can connect it in Settings → Connect apps → Slack.' }) };
+    try {
+      if (name === 'slack_channels') return ok({ channels: (this.data.slack.channels || []).map((c) => `#${c.name}`), note: 'To add a channel, the user types /invite @Nebula Bots in it.' });
+      if (name === 'slack_read') { const r = await this.slack.read(a.channel, a.limit); return ok(r, `Read Slack #${String(a.channel).replace(/^#/, '')}`, `${r.messages.length} messages`); }
+      if (name === 'slack_post') { const r = await this.slack.post(bot, a.channel, a.text, a.thread_ts); return ok({ posted: true, ...r }, `Posted in Slack #${String(a.channel).replace(/^#/, '')}`, String(a.text).replace(/\s+/g, ' ').slice(0, 120)); }
+      if (name === 'slack_react') { await this.slack.react(a.channel, a.ts, a.emoji); return ok({ reacted: true }, `Reacted :${String(a.emoji).replace(/:/g, '')}: in Slack`); }
+    } catch (e) { return fail(e, `Slack: ${TOOL_INFO[name]?.label || name}`); }
+    return null;
+  }
+
+  /** A Slack message that names a bot becomes a request in that bot's chat (and it answers in the thread). */
+  slackDeliver(bot, m) {
+    const conv = this.mainConv(bot.id, true);
+    const text = `[Slack · #${m.channelName} · ${m.from}${m.fromBot ? ' (a bot)' : ''}]\n${m.text}\n\n(Reply in that thread with slack_post — channel "${m.channelName}", thread_ts "${m.thread}". React with slack_react on ts "${m.ts}" to acknowledge. If it needs real work, do it first, then reply with the result.)`;
+    this.event(conv.id, 'slack', `Slack: ${m.from} mentioned ${bot.name} in #${m.channelName}`);
+    try { this.chat(bot.id, conv.id, text); } catch { /* the bot is busy; it queues */ }
+  }
+
+  async slackAct(act, a = {}) {
+    if (act === 'connect') return this.slack.connect(a.token);
+    if (act === 'disconnect') { this.slack.disconnect(); return true; }
+    if (act === 'refresh') { await this.slack.refreshChannels(); return this.slack.info(); }
+    if (act === 'check') return this.slack.poll();
+    throw new Error('Unknown Slack action.');
+  }
 
   /** Connected-app tools this bot may use (servers it's allowed, tools switched on). */
   mcpFor(bot) { const allow = bot.mcp || {}; return this.mcp.catalogue().filter((x) => allow[x.server.id]); }
@@ -652,18 +700,19 @@ ${name ? `The user's name is ${name}.${this.data.profile.work ? ` They work as/i
 ${L('Responsible for', I.resp)}${L('Do', I.do)}${L('Never', I.never)}${L('How to approach work', I.approach)}${L('How you communicate', I.communication)}${L('Writing style', I.style)}${L('Decision boundaries', I.boundaries)}${L('Priorities', I.priorities)}${L('When to escalate to the user', I.escalation)}${L('Output format', I.output)}${L('Quality bar', I.quality)}${L('Notes', I.notes)}
 ## Personality
 ${personalityText(bot.personality) || 'Friendly and clear.'} Personality shapes how you talk, never what you are allowed to do.
-${task ? `\n## Current task\n${task.title}${task.description && task.description !== task.title ? `\n${task.description}` : ''}${task.dueAt ? `\nDue: ${new Date(task.dueAt).toLocaleString('en-GB')}` : ''}${task.parentId ? '\nThis was handed to you by another bot. Return a complete result with finish_task.' : ''}\n` : ''}${team ? `\n## Team: ${team.name}\nPurpose: ${team.purpose || '—'}\nHow the team works: ${teamMode(team.mode)}\n${team.instructions ? `Team instructions: ${team.instructions}\n` : ''}${team.coordinator === bot.id ? 'You coordinate this team: decide what each member should do, delegate with delegate_task, check their results, then combine them into one final result.\n' : ''}` : ''}${skills.length ? `\n## Skills you know\n${skills.map((s) => `- ${s.name} (v${s.version}): ${s.instructions}${s.steps && s.steps.length ? ` Steps: ${s.steps.join(' → ')}` : ''}`).join('\n')}\n` : ''}${bot.memories.length && bot.memoryOn !== false ? `\n## What you remember\n${bot.memories.slice(0, 30).map((m) => `- ${m.text}`).join('\n')}\n` : ''}${hits.length ? `\n## From your knowledge (most relevant passages)\n${hits.map((h) => `[${h.title}] ${h.text.replace(/\s+/g, ' ').slice(0, 700)}`).join('\n---\n')}\n` : bot.knowledge.length ? `\nYou have ${bot.knowledge.length} knowledge item(s): ${bot.knowledge.slice(0, 12).map((k) => k.title).join(', ')}. Use search_knowledge to read them.\n` : ''}${peers.length ? `\n## Bots you may hand work to (delegate_task)\n${peers.map((p) => `- ${p.name}: ${p.role}${p.description ? ` — ${p.description}` : ''}`).join('\n')}\n` : ''}${this.mcpFor(bot).length ? `\n## Connected apps you can use\n${[...new Set(this.mcpFor(bot).map((x) => x.server))].map((s) => `- ${s.name}: ${this.mcpFor(bot).filter((x) => x.server === s).length} tools (named mcp__…)${s.info && s.info.instructions ? ` — ${s.info.instructions.replace(/\s+/g, ' ').slice(0, 400)}` : ''}`).join('\n')}\nThese act on the user's real accounts. Results come back from the app itself — report them faithfully.\n` : ''}${bot.setup ? `\n## You were just created — learn your job first\nYou don't have a job yet. In this chat: if the user hasn't said what you're for, ask in one short message, offering 3-4 lettered options that fit your name (A, B, C… plus "something else"). Once they answer, read your scope back in a few bullets (job, sources/apps, limits, when you'll check in) and ask "Shall I go with this?" When they agree, call update_self, then offer to start the first task. Keep it warm and brief.\n` : ''}${files.length ? `\nFiles you made before:\n${files.map((f) => `- ${f.fileName} (id=${f.id})`).join('\n')}\n` : ''}
+${task ? `\n## Current task\n${task.title}${task.description && task.description !== task.title ? `\n${task.description}` : ''}${task.dueAt ? `\nDue: ${new Date(task.dueAt).toLocaleString('en-GB')}` : ''}${task.parentId ? '\nThis was handed to you by another bot. Return a complete result with finish_task.' : ''}\n` : ''}${team ? `\n## Team: ${team.name}\nPurpose: ${team.purpose || '—'}\nHow the team works: ${teamMode(team.mode)}\n${team.instructions ? `Team instructions: ${team.instructions}\n` : ''}${team.coordinator === bot.id ? 'You coordinate this team: decide what each member should do, delegate with delegate_task, check their results, then combine them into one final result.\n' : ''}` : ''}${skills.length ? `\n## Skills you know\n${skills.map((s) => `- ${s.name} (v${s.version}): ${s.instructions}${s.steps && s.steps.length ? ` Steps: ${s.steps.join(' → ')}` : ''}`).join('\n')}\n` : ''}${bot.memories.length && bot.memoryOn !== false ? `\n## What you remember\n${bot.memories.slice(0, 30).map((m) => `- ${m.text}`).join('\n')}\n` : ''}${hits.length ? `\n## From your knowledge (most relevant passages)\n${hits.map((h) => `[${h.title}] ${h.text.replace(/\s+/g, ' ').slice(0, 700)}`).join('\n---\n')}\n` : bot.knowledge.length ? `\nYou have ${bot.knowledge.length} knowledge item(s): ${bot.knowledge.slice(0, 12).map((k) => k.title).join(', ')}. Use search_knowledge to read them.\n` : ''}${peers.length ? `\n## Bots you may hand work to (delegate_task)\n${peers.map((p) => `- ${p.name}: ${p.role}${p.description ? ` — ${p.description}` : ''}`).join('\n')}\n` : ''}${this.mcpFor(bot).length ? `\n## Connected apps you can use\n${[...new Set(this.mcpFor(bot).map((x) => x.server))].map((s) => `- ${s.name}: ${this.mcpFor(bot).filter((x) => x.server === s).length} tools (named mcp__…)${s.info && s.info.instructions ? ` — ${s.info.instructions.replace(/\s+/g, ' ').slice(0, 400)}` : ''}`).join('\n')}\nThese act on the user's real accounts. Results come back from the app itself — report them faithfully.\n` : ''}${(bot.caps || []).includes('slack') && this.slack.connected() ? `\n## Slack (${this.data.slack.team})\nYou can read and post in: ${(this.data.slack.channels || []).map((c) => `#${c.name}`).join(', ') || 'no channels yet (the user must /invite @Nebula Bots)'}. You post under your own name. To ask another bot there, write @ and its name (e.g. @${(this.data.bots.find((x) => x.id !== bot.id && (x.caps || []).includes('slack')) || { name: 'Copy Bot' }).name}); it will get your message and reply in the thread. Keep Slack messages short and useful.\n` : ''}${bot.setup ? `\n## You were just created — learn your job first\nYou don't have a job yet. In this chat: if the user hasn't said what you're for, ask in one short message, offering 3-4 lettered options that fit your name (A, B, C… plus "something else"). Once they answer, read your scope back in a few bullets (job, sources/apps, limits, when you'll check in) and ask "Shall I go with this?" When they agree, call update_self, then offer to start the first task. Keep it warm and brief.\n` : ''}${files.length ? `\nFiles you made before:\n${files.map((f) => `- ${f.fileName} (id=${f.id})`).join('\n')}\n` : ''}
 ## Rules
 - Do the work with your tools instead of describing it. Plain questions: answer directly.
 - Multi-step work: call plan first, then act step by step.
 - Files: write substantial, well-structured, professional content and call create_document once with the full spec.
 - Research: prefer credible sources, cross-check important claims, keep source URLs, separate facts from your analysis, say what is uncertain. Never invent a source.
 - Some actions need the user's approval. Just call the tool — Nebula shows them an approval card. If they deny it, do not try again or work around it.
-- Tool results say "verified". Never claim something happened unless a tool verified it. You cannot send email, post online, buy things, join meetings or use apps that aren't in your tools — say so plainly.
+- Tool results say "verified". Never claim something happened unless a tool verified it. You cannot send email, post online (except with your Slack tools, if you have them), buy things, join meetings or use apps that aren't in your tools — say so plainly.
 - If you can't complete the task, call finish_task with outcome "failed" and explain why.
 - When you used tools, end with finish_task(outcome, summary). The summary is 1-2 plain sentences; put long results (reports, tables, lists with sources) in details using Markdown.
 - Save lasting facts about the user with remember. Never store passwords or secrets.
 - Ask with ask_user only when you can't reasonably decide yourself.
+- Numbers worth seeing (trends, comparisons, shares) can be shown as a chart in your reply: a fenced block \`\`\`chart with JSON {"type":"line"|"bar","title":"…","labels":["…"],"series":[{"name":"…","values":[…]}],"unit":"%"}. Only chart real numbers you got from tools, files or the user — never invented ones — and say where they came from. Then give your recommendation in a sentence or two.
 - If the user wants something repeated on a schedule, call create_routine (it runs while Nebula is running on this PC). If they change your job or rules, call update_self.`;
   }
 
@@ -689,15 +738,15 @@ ${task ? `\n## Current task\n${task.title}${task.description && task.description
     const info = TOOL_INFO[name] || { label: name, risk: 'medium' };
     const lastText = whyText(run);
     const t = run.taskId ? this.store.task(run.taskId) : null;
-    const dest = { open_app: a.name, open_url: a.url, play_music: a.query, update_document: (this.store.file(a.file_id) || {}).fileName, create_document: a.spec && a.spec.title, delegate_task: a.bot, set_timer: a.seconds ? `${Math.round(a.seconds / 60) || 1} min` : '', autoclicker: a.action }[name] || '';
+    const dest = { slack_post: a.channel && `#${String(a.channel).replace(/^#/, '')}${a.thread_ts ? ' (in a thread)' : ''}`, slack_react: a.channel && `#${String(a.channel).replace(/^#/, '')} · :${String(a.emoji || '').replace(/:/g, '')}:`, open_app: a.name, open_url: a.url, play_music: a.query, update_document: (this.store.file(a.file_id) || {}).fileName, create_document: a.spec && a.spec.title, delegate_task: a.bot, set_timer: a.seconds ? `${Math.round(a.seconds / 60) || 1} min` : '', autoclicker: a.action }[name] || '';
     let content = '';
-    if (name === 'copy_to_clipboard') content = String(a.text || '').slice(0, 600);
+    if (name === 'copy_to_clipboard' || name === 'slack_post') content = String(a.text || '').slice(0, 900);
     else if (name === 'delegate_task') content = `${a.task}${a.context ? `\n\nContext: ${a.context}` : ''}`.slice(0, 800);
     else if (name === 'create_document' || name === 'update_document') content = a.spec ? `${(a.spec.type || '').toUpperCase()} · “${a.spec.title || ''}”` : '';
     return {
       tool: name, title: `${info.label || name}${dest ? `: ${String(dest).slice(0, 80)}` : ''}`, why: (lastText.replace(/\s+/g, ' ').trim().slice(0, 240)) || (t ? `Part of “${t.title}”` : ''),
       app: info.app || 'Nebula', destination: dest ? String(dest).slice(0, 200) : '', content, consequence: info.consequence || '', reversible: info.reversible !== false,
-      shares: name === 'open_url' ? 'The address is sent to that website.' : name === 'play_music' ? 'The search is sent to Spotify or YouTube Music.' : name === 'delegate_task' ? 'The task and context are shared with that bot.' : 'Nothing leaves this PC.',
+      shares: name.startsWith('slack_') ? `Sent to Slack (${this.data.slack.team || 'your workspace'}) — everyone in the channel can see it.` : name === 'open_url' ? 'The address is sent to that website.' : name === 'play_music' ? 'The search is sent to Spotify or YouTube Music.' : name === 'delegate_task' ? 'The task and context are shared with that bot.' : 'Nothing leaves this PC.',
       risk: info.risk, always: info.risk !== 'high', args: a, bot: bot.id,
     };
   }
@@ -1150,6 +1199,7 @@ ${task ? `\n## Current task\n${task.title}${task.description && task.description
       conversations: convs.map((c) => ({ ...c, messages: c.messages.slice(-200) })),
       files: this.store.data.files.filter((f) => f.taskId && taskIds.has(f.taskId)),
       mcp: this.data.mcp.map(({ envEnc, headersEnc, ...s }) => ({ ...s, botsUsing: this.data.bots.filter((b) => b.mcp && b.mcp[s.id]).map((b) => b.id) })),
+      slack: this.slack.info(),
       live: { ...this.agent.activity }, suggestions: this.suggestions(), keyOk: !!this.agentDeps.hasKey?.(),
       catalogue: { capabilities: CAPABILITIES, autonomy: AUTONOMY, tools: TOOL_INFO, templates: TEMPLATES, skillTemplates: SKILL_TEMPLATES.map((s, i) => ({ i, name: s[0], category: s[1], description: s[2], tools: s[3] })), personality: PERSONALITY, sliders: SLIDERS },
     };

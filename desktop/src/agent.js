@@ -140,7 +140,7 @@ class Agent {
       if (run.cancelled) return { text: 'Stopped.', taskId: run.taskId, status: 'CANCELLED', needsInput: false };
       for (const s of msg.sources || []) if (!run.sources.some((x) => x.url === s.url)) run.sources.push(s);
       const calls = msg.tool_calls || [];
-      if (!calls.length) return this.finalize(run, null, clean(msg.content || ''));
+      if (!calls.length) return this.finalize(run, null, this.tidy(msg.content || ''));
       run.messages.push({ role: 'assistant', content: msg.content || '', tool_calls: calls });
       for (let i = 0; i < calls.length; i++) {
         const call = calls[i];
@@ -329,6 +329,9 @@ class Agent {
     this.sound('needs');
     return { text: input.question + (input.options.length >= 2 && input.options.length <= 4 ? ` Say ${input.options.join(' or ')}.` : ''), taskId: run.taskId, status: 'REQUIRES_INPUT', needsInput: true };
   }
+
+  /** Nebula's own replies are spoken, so markdown goes; bots override this to keep it (they render it). */
+  tidy(s) { return clean(s); }
 
   finalize(run, finish, text) {
     this.setActivity(run.cid, null);
