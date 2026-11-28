@@ -478,6 +478,22 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; } table.t th 
 .call .typebar { display: none; width: 100%; justify-content: center; gap: 8px; } .call .typebar.on { display: flex; }
 .call .typebar input { width: min(520px, 70vw); height: 44px; border-radius: 22px; border: 0; padding: 0 18px; background: rgba(255,255,255,.12); color: #fff; font: inherit; font-size: 15px; outline: none; }
 .call .typebar .send { width: 44px; height: 44px; border-radius: 22px; background: #fff; color: #111; display: grid; place-items: center; } .call .typebar .send .i { width: 18px; height: 18px; }
+
+/* ---------------------------------------------------------------- meetings */
+.meet { position: fixed; right: 16px; top: 52px; bottom: 16px; width: 400px; z-index: 55; background: var(--surface); border: 1px solid var(--line2); border-radius: 22px; box-shadow: var(--sh3, 0 30px 80px rgba(0,0,0,.25)); display: flex; flex-direction: column; overflow: hidden; opacity: 0; transform: translateX(20px); transition: opacity .2s, transform .25s cubic-bezier(.2,.8,.2,1); }
+.meet.in { opacity: 1; transform: none; }
+.meet.mini { top: auto; height: 64px; } .meet.mini > :not(header) { display: none; }
+.meet header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px 16px; } .meet header .t { flex: 1; min-width: 0; display: flex; flex-direction: column; } .meet header b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .meet header small { color: var(--faint); font-size: 12px; font-weight: 650; }
+.meet .mtrs { display: flex; gap: 8px; padding: 0 16px 10px; align-items: center; }
+.meet .mtr { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--dim); background: var(--sunk); border-radius: 99px; padding: 4px 10px; }
+.meet .mtr b { width: 36px; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; display: block; } .meet .mtr i { display: block; height: 100%; width: 100%; background: #22C55E; transform-origin: left; transform: scaleX(0); }
+.meet .mst { margin-left: auto; font-size: 12px; color: var(--faint); font-weight: 650; }
+.meet .note { margin: 0 16px 10px; }
+.meet .mtx { flex: 1; overflow: auto; padding: 4px 16px 10px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.meet .mtx p { font-size: 13.5px; line-height: 1.5; } .meet .mtx p time { color: var(--faint); font-size: 11px; margin-right: 6px; font-variant-numeric: tabular-nums; } .meet .mtx p b { font-weight: 750; margin-right: 6px; } .meet .mtx p.you b { color: var(--brand2); }
+.meet .mq { background: var(--sunk); border-radius: 14px; padding: 10px 12px; font-size: 13px; } .meet .mq b { display: block; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 2px; } .meet .mq .ma { margin-top: 6px; color: var(--text); font-weight: 600; }
+.meet .mask { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); } .meet .mask input { flex: 1; height: 38px; } .meet .mask .send { width: 38px; height: 38px; border-radius: 19px; background: var(--brand); color: #fff; display: grid; place-items: center; } .meet .mask .send .i { width: 16px; height: 16px; }
+.meet footer { display: flex; align-items: center; gap: 8px; padding: 10px 14px 14px; }
 </style>
 </head>
 <body>

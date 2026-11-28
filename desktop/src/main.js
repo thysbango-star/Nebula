@@ -21,6 +21,7 @@ const { Store } = require('./store');
 const { Agent, TOOLS: AGENT_TOOLS, step: agentStep, toolMsg: agentToolMsg } = require('./agent');
 const { Workspace } = require('./workspace');
 const { CallSession } = require('./call');
+const { MeetingSession } = require('./meeting');
 
 // Never interrupt the user with crash dialogs: log quietly and keep running.
 const LOG = () => path.join(app.getPath('userData'), 'nebula.log');
@@ -370,7 +371,7 @@ function connectEarPort() {
 function onEars(m) {
   if (m.type === 'ready') { wake = !!m.wake; wakeError = ''; broadcastSettings(); pushIslandState(); }
   else if (m.type === 'error') { wakeError = m.message; log(m.message); if (/Wake word/.test(m.message)) { wake = false; broadcastSettings(); } }
-  else if (m.type === 'wake') { if (!session.active && !callSession) startSession('wake'); } // no "Hey Nebula" during a bot call
+  else if (m.type === 'wake') { if (!session.active && !callSession && !meetSession) startSession('wake'); } // no "Hey Nebula" during a bot call
   else if (m.type === 'level') { if (session.active) { send(island, 'island:level', m.level); if (glow && !glow.isDestroyed() && glow.isVisible()) send(glow, 'vibrance:level', m.level); } }
   else if (m.type === 'barge') {
     // Voice Interrupt: you started talking over Nebula. Stop the voice at once (nothing more is spoken) and listen.
@@ -483,7 +484,11 @@ function openWorkspace(open) {
   wsWin.loadFile(asset('workspace.html'), open ? { query: { open: JSON.stringify(open) } } : undefined);
   wsWin.once('ready-to-show', () => { if (small) wsWin.maximize(); wsWin.show(); });
   wsWin.on('show', () => send(wsWin, 'ws:state', workspace.snapshot()));
-  wsWin.on('closed', () => { if (callSession) { callSession.end(); callSession = null; syncAwake(); } });
+  wsWin.on('closed', () => { if (callSession) { callSession.end(); callSession = null; } if (meetSession) { meetSession.end(); meetSession = null; } syncAwake(); });
+  // Meetings: the page asks for the screen's sound; on Windows Nebula hands it the system audio (loopback).
+  wsWin.webContents.session.setDisplayMediaRequestHandler((_req, cb) => {
+    desktopCapturer.getSources({ types: ['screen'] }).then((src) => cb(src[0] ? { video: src[0], audio: process.platform === 'win32' ? 'loopback' : undefined } : {})).catch(() => cb({}));
+  });
   wsWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
 // ---------------------------------------------------------------- bots ping the notch
@@ -514,8 +519,9 @@ function botPingDone() { botPing = null; send(island, 'island:bot', null); apply
 // turn off). As soon as the work is done, normal sleep comes back. Closing a laptop's lid still sleeps it.
 let awakeId = null;
 let callSession = null;
+let meetSession = null;
 function botsBusy() {
-  try { return workspace.data.settings.keepAwake !== false && (!!callSession || workspace.tasks().some((t) => t.status === 'IN_PROGRESS' || t.status === 'QUEUED')); } catch { return false; }
+  try { return workspace.data.settings.keepAwake !== false && (!!callSession || !!meetSession || workspace.tasks().some((t) => t.status === 'IN_PROGRESS' || t.status === 'QUEUED')); } catch { return false; }
 }
 function syncAwake() {
   const want = botsBusy();
@@ -616,6 +622,23 @@ function wireWorkspace() {
     const clips = []; await brain.speak(`Hi, I'm ${String(name || 'your bot').slice(0, 40)}. This is how I sound on a call.`, (buf) => { clips.push(buf.toString('base64')); }, { voice, tone });
     return clips;
   }));
+  // ---- bring a bot to a meeting (it listens on this PC; it doesn't join as a participant)
+  const meetEmit = (ev) => send(wsWin, 'ws:meet', ev);
+  ipcMain.handle('ws:meet-start', safe(({ botId, title }) => {
+    if (!getKey()) throw new Error('Add your AI key in Nebula settings first.');
+    if (meetSession) meetSession.end();
+    meetSession = new MeetingSession({ ws: W(), brain, botId, title, emit: meetEmit });
+    if (wsWin) wsWin.webContents.setBackgroundThrottling(false);
+    syncAwake(); return meetSession.state();
+  }));
+  ipcMain.handle('ws:meet-hear', safe(async ({ who, b64 }) => {
+    if (!meetSession) throw new Error('The meeting has ended.');
+    const text = await brain.transcribe(Buffer.from(String(b64 || ''), 'base64'));
+    meetSession.heard(who, text); return text;
+  }));
+  ipcMain.handle('ws:meet-ask', safe(({ q }) => { if (!meetSession) throw new Error('The meeting has ended.'); return meetSession.ask(q); }));
+  ipcMain.handle('ws:meet-pause', safe(({ paused }) => { if (meetSession) meetSession.paused = !!paused; return true; }));
+  ipcMain.handle('ws:meet-end', safe(() => { const r = meetSession ? meetSession.end() : null; meetSession = null; if (wsWin) wsWin.webContents.setBackgroundThrottling(true); syncAwake(); return r; }));
   ipcMain.handle('ws:call-end', safe(() => { const r = callSession ? callSession.end() : null; callSession = null; return r; }));
   ipcMain.handle('ws:read', safe(({ botId }) => { W().markRead(botId); return true; }));
   ipcMain.handle('ws:template', safe(({ key }) => W().installTemplate(key).id));
