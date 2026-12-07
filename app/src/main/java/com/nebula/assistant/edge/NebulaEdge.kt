@@ -241,12 +241,13 @@ fun NebulaEdge(
         )
         val hasText = bodyLayout != null
         val chipsH = if (chips.isNotEmpty() && hasText) dp(48f) else 0f
+        val labelLayout = measurer.measure(AnnotatedString(label), labelStyle, constraints = Constraints(maxWidth = (fullAlong - dp(110f)).toInt().coerceAtLeast(1)), maxLines = 1, overflow = TextOverflow.Ellipsis)
         val notchAlong = dp(124f)
         val textFillet = dp(14f)
         // With words in it, the whole top edge drops as one black band and the content keeps rounded corners under
         // it (no slivers where corners meet). The notch widens to a safe inset inside that band, so the change is liquid.
         val bandCorner = max(cr, dp(28f))
-        val targetAlong = if (!voiceOn) dp(80f) else if (hasText) c.width - 2 * (bandCorner + textFillet) else if (status) dp(212f) else notchAlong
+        val targetAlong = if (!voiceOn) dp(80f) else if (hasText) c.width - 2 * (bandCorner + textFillet) else if (status) (labelLayout.size.width + dp(80f)).coerceIn(dp(200f), c.width - dp(48f)) else notchAlong
         val headDepth = (rowTop - c.top) + dp(40f)
         val targetDepth = if (!voiceOn) 0f else if (hasText) headDepth + dp(6f) + bodyLayout!!.size.height + dp(18f) + chipsH else headDepth + dp(6f)
         val targetCorner = if (hasText) dp(34f) else dp(23f)
@@ -326,7 +327,6 @@ fun NebulaEdge(
         }
         val searchLayout = measurer.measure(AnnotatedString("Search"), chipStyle)
         val copyLayout = measurer.measure(AnnotatedString("Copy"), chipStyle)
-        val labelLayout = measurer.measure(AnnotatedString(label), labelStyle, constraints = Constraints(maxWidth = (fullAlong - dp(110f)).toInt().coerceAtLeast(1)), maxLines = 1, overflow = TextOverflow.Ellipsis)
         val chipLayouts = chips.map { measurer.measure(AnnotatedString(it.first), chipStyle, maxLines = 1) }
 
         Canvas(
