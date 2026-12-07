@@ -87,7 +87,9 @@ class EdgeController(
             val voice by VoiceState.session.collectAsState()
             val dcaf by EdgeBus.dcaf.collectAsState()
             val live by EdgeBus.live.collectAsState()
-            NebulaEdge(voice, dcaf, live, shot, soft, cutoutBottom, this@EdgeController, onHidden = { hidden() })
+            val tasks by com.nebula.assistant.data.Store.tasks.collectAsState()
+            val task = tasks.firstOrNull { it.isActive && !it.isReminder }
+            NebulaEdge(voice, dcaf, live, shot, soft, cutoutBottom, this@EdgeController, onHidden = { hidden() }, task = task)
         }
         v.visibility = View.GONE
         runCatching { wm.addView(v, p); view = v; lp = p }
@@ -226,6 +228,15 @@ class EdgeController(
         val cm = service.getSystemService(ClipboardManager::class.java)
         cm.setPrimaryClip(ClipData.newPlainText("Nebula", r.copy.ifBlank { r.answer }))
         Toast.makeText(service, "Copied", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun openTask(taskId: String) {
+        runCatching {
+            service.startActivity(Intent(service, com.nebula.assistant.ui.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(com.nebula.assistant.ui.MainActivity.EXTRA_TAB, "tasks").putExtra(com.nebula.assistant.ui.MainActivity.EXTRA_TASK, taskId))
+        }
+        close()
     }
 
     // ------------------------------------------------------------------ circle to find

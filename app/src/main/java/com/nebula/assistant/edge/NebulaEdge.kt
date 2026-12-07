@@ -77,6 +77,8 @@ interface EdgeEvents {
     fun openResult()
     fun search(r: DcafResult)
     fun copy(r: DcafResult)
+    /** Open the task Nebula just did, with every verified step. */
+    fun openTask(taskId: String)
 }
 
 /** Motion tokens, from the reference (fast, liquid, content holds still). */
@@ -112,6 +114,8 @@ fun NebulaEdge(
     cutoutBottomPx: Float,
     events: EdgeEvents,
     onHidden: () -> Unit,
+    /** The task Nebula is running, for live progress in the notch. */
+    task: com.nebula.assistant.data.NebulaTask? = null,
 ) {
     val dens = LocalDensity.current
     fun dp(v: Float) = v * dens.density
@@ -182,7 +186,10 @@ fun NebulaEdge(
     val streaming = phase == VoiceState.Phase.SPEAKING || phase == VoiceState.Phase.DONE || phase == VoiceState.Phase.ERROR
     val label = when (phase) {
         VoiceState.Phase.LISTENING -> if (voice.followUp) "Anything else?" else if (voice.transcript.isBlank()) "Listening" else "Listening…"
-        VoiceState.Phase.THINKING -> "Working on it"
+        VoiceState.Phase.THINKING -> task?.let { tk ->
+            val step = tk.steps.lastOrNull()?.label?.takeIf { it.isNotBlank() && it.length < 48 } ?: tk.title
+            "$step · ${(tk.progress * 100).toInt().coerceIn(0, 99)}%"
+        } ?: "Working on it"
         VoiceState.Phase.ERROR -> "Something went wrong"
         else -> voice.transcript.ifBlank { "Nebula" }
     }
@@ -192,6 +199,7 @@ fun NebulaEdge(
     LaunchedEffect(revealKey) { revealAt = if (revealKey.isEmpty()) 0L else withFrameNanos { it / 1_000_000 } }
     val chips: List<Pair<String, () -> Unit>> = buildList {
         if (phase != VoiceState.Phase.LISTENING && phase != VoiceState.Phase.THINKING) {
+            voice.taskId?.let { id -> add("Details" to { events.openTask(id) }) }
             voice.sources.take(2).forEach { s: Source -> add(s.title.take(22) to { events.openUrl(s.url) }) }
             if (phase == VoiceState.Phase.DONE || phase == VoiceState.Phase.ERROR) add("Ask again" to { events.again() })
         }
@@ -255,7 +263,7 @@ fun NebulaEdge(
         val bumpDepth = dp(46f)
         val sideOpen = found?.open == true
         val sAlongT = if (found == null) dp(60f) else if (sideOpen) c.height * 0.62f else bumpDepth * 1.85f
-        val sDepthT = if (found == null) 0f else if (sideOpen) c.width * 0.58f else bumpDepth
+        val sDepthT = if (found == null) 0f else if (sideOpen) c.width * 0.64f else bumpDepth
         val sCornerT = if (sideOpen) dp(40f) else bumpDepth / 2
         val sFilletT = if (sideOpen) dp(18f) else bumpDepth * 0.5f
         val sAnchorT = if (found == null) c.center.y else if (sideOpen) c.top + c.height * 0.44f
@@ -311,7 +319,7 @@ fun NebulaEdge(
             else -> r.guess
         }
         val guessLayout = if (guessText.isBlank()) null else measurer.measure(AnnotatedString(guessText), guessStyle, constraints = Constraints(maxWidth = (c.width * 0.6f).toInt()), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val cardInnerW = (c.width * 0.58f - dp(32f) - dp(36f)).toInt().coerceAtLeast(1)
+        val cardInnerW = (c.width * 0.64f - dp(32f) - dp(36f)).toInt().coerceAtLeast(1)
         val titleLayout = measurer.measure(AnnotatedString(r?.title ?: "Looking…"), titleStyle, constraints = Constraints(maxWidth = cardInnerW), maxLines = 2, overflow = TextOverflow.Ellipsis)
         val answerLayout = r?.answer?.takeIf { it.isNotBlank() }?.let {
             measurer.measure(AnnotatedString(it), answerStyle, constraints = Constraints(maxWidth = cardInnerW), maxLines = 9, overflow = TextOverflow.Ellipsis)
@@ -471,8 +479,9 @@ fun NebulaEdge(
                 if (m > 0.01f) {
                     val pad = dp(18f)
                     val inner = Rect(sb.left + pad, sb.top + pad + dp(6f), sb.right - pad, sb.bottom - pad)
+                    val thumbH = if (shot != null) min(dp(104f), (inner.width - dp(16f)) * found.bounds.height / found.bounds.width.coerceAtLeast(1f)).coerceAtLeast(dp(56f)) else 0f
                     val textH = titleLayout.size.height + (answerLayout?.let { dp(8f) + it.size.height } ?: 0f)
-                    val cardH = min(inner.height - dp(64f), textH + dp(36f))
+                    val cardH = min(inner.height - dp(64f), textH + dp(36f) + (if (thumbH > 0f) thumbH + dp(8f) else 0f))
                     val card = Rect(inner.left, inner.top, inner.right, inner.top + cardH)
                     val ox = if (orbX.value.isNaN()) card.left else orbX.value; val oy = if (orbY.value.isNaN()) card.top else orbY.value
                     val from = Rect(ox - dp(14f), oy - dp(14f), ox + dp(14f), oy + dp(14f))
@@ -481,8 +490,26 @@ fun NebulaEdge(
                     if (m > 0.6f) {
                         val ta = ((m - 0.6f) / 0.4f) * a
                         val shimmer = if (r == null) 0.5f + 0.5f * ((sin(t * 5.2f) + 1f) / 2f) else 1f
-                        drawText(titleLayout, topLeft = Offset(card.left + dp(18f), card.top + dp(18f)), alpha = ta * shimmer)
-                        answerLayout?.let { drawText(it, topLeft = Offset(card.left + dp(18f), card.top + dp(18f) + titleLayout.size.height + dp(8f)), alpha = ta) }
+                        // What you circled, as the card's picture.
+                        if (shot != null && thumbH > 0f) {
+                            val th = Rect(card.left + dp(8f), card.top + dp(8f), card.right - dp(8f), card.top + dp(8f) + thumbH)
+                            val bb = found.bounds
+                            val sx = shot.width / c.width; val sy = shot.height / c.height
+                            val srcW = (bb.width * sx).coerceAtLeast(1f); val srcH = (bb.height * sy).coerceAtLeast(1f)
+                            // Crop to the thumbnail's shape, centred on what you circled.
+                            val aspect = th.width / th.height
+                            val cw = if (srcW / srcH > aspect) srcH * aspect else srcW
+                            val ch = if (srcW / srcH > aspect) srcH else srcW / aspect
+                            val cx0 = ((bb.center.x - c.left) * sx - cw / 2).coerceIn(0f, (shot.width - cw).coerceAtLeast(0f))
+                            val cy0 = ((bb.center.y - c.top) * sy - ch / 2).coerceIn(0f, (shot.height - ch).coerceAtLeast(0f))
+                            clipPath(Path().apply { addRoundRect(RoundRect(th, CornerRadius(dp(18f)))) }) {
+                                drawImage(shot, srcOffset = androidx.compose.ui.unit.IntOffset(cx0.toInt(), cy0.toInt()), srcSize = androidx.compose.ui.unit.IntSize(cw.toInt().coerceAtLeast(1), ch.toInt().coerceAtLeast(1)),
+                                    dstOffset = androidx.compose.ui.unit.IntOffset(th.left.toInt(), th.top.toInt()), dstSize = androidx.compose.ui.unit.IntSize(th.width.toInt().coerceAtLeast(1), th.height.toInt().coerceAtLeast(1)), alpha = ta)
+                            }
+                        }
+                        val ty = card.top + dp(18f) + (if (shot != null && thumbH > 0f) thumbH + dp(4f) else 0f)
+                        drawText(titleLayout, topLeft = Offset(card.left + dp(18f), ty), alpha = ta * shimmer)
+                        answerLayout?.let { drawText(it, topLeft = Offset(card.left + dp(18f), ty + titleLayout.size.height + dp(8f)), alpha = ta) }
                         if (r != null) {
                             val bh = dp(40f); val y = card.bottom + dp(12f)
                             val s = Rect(card.left, y, card.left + searchLayout.size.width + dp(36f), y + bh)
@@ -509,6 +536,13 @@ fun NebulaEdge(
                 val w = s * (1f + 0.22f * talk) * (1f + 0.30f * breathe)
                 val h = s * (1f + 0.22f * talk) * (1f - 0.18f * breathe)
                 val band = if (thinking) lerpF(s * 0.25f, min(w, h) / 2f, 0.4f + 0.4f * breathe) else s * 0.25f * (1f + 0.3f * talk)
+                // Live progress round the orb while a task runs (an honest number, as the label says).
+                if (thinking && task != null) {
+                    val pr = s / 2f + dp(5f)
+                    drawArc(Color.White.copy(alpha = 0.14f * oa), 0f, 360f, false, orbAt - Offset(pr, pr), androidx.compose.ui.geometry.Size(pr * 2, pr * 2), style = Stroke(dp(2f)))
+                    drawArc(Brush.sweepGradient(listOf(EdgeEmber, EdgePeach, EdgeViolet, EdgeEmber), orbAt), -90f, 360f * task.progress.coerceIn(0.02f, 1f), false,
+                        orbAt - Offset(pr, pr), androidx.compose.ui.geometry.Size(pr * 2, pr * 2), alpha = oa, style = Stroke(dp(2f), cap = StrokeCap.Round))
+                }
                 glassOrb(orbAt, w, h, band, t, alpha = oa,
                     tint = if (voiceOn && phase == VoiceState.Phase.ERROR) Color(0xFFEF4444) else null,
                     lens = if (circling != null) shot else null, content = c)

@@ -44,6 +44,7 @@ class EdgeFilm {
     private var voice by mutableStateOf(VoiceState.Session())
     private var dcaf by mutableStateOf<Dcaf>(Dcaf.Idle)
     private var live by mutableStateOf(false)
+    private var task by mutableStateOf<com.nebula.assistant.data.NebulaTask?>(null)
 
     private val noop = object : EdgeEvents {
         override fun finishTalking() {}
@@ -56,6 +57,7 @@ class EdgeFilm {
         override fun openResult() {}
         override fun search(r: DcafResult) {}
         override fun copy(r: DcafResult) {}
+        override fun openTask(taskId: String) {}
     }
 
     @Test
@@ -73,7 +75,7 @@ class EdgeFilm {
             Box(Modifier.fillMaxSize()) {
                 // The live app underneath (what you'd see when the edge lets go).
                 Image(shot, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                NebulaEdge(voice, dcaf, live, shot, soft, 34 * d, noop, onHidden = {})
+                NebulaEdge(voice, dcaf, live, shot, soft, 34 * d, noop, onHidden = {}, task = task)
             }
         }
         try { script(w.toFloat(), h.toFloat(), d) } finally { finish() }
@@ -104,8 +106,11 @@ class EdgeFilm {
         // ---- Nebula working on the live screen: the picture lets go, the notch stays
         voice = VoiceState.Session(VoiceState.Phase.LISTENING, "", startedAt = System.currentTimeMillis()); hold(0.8)
         voice = voice.copy(phase = VoiceState.Phase.THINKING, transcript = "Book a table at Kloof Street House for 7"); hold(0.8)
-        live = true; hold(1.6); still("08-live-working")
-        voice = VoiceState.Session(); hold(0.8); live = false; hold(0.4)
+        val tk = com.nebula.assistant.data.NebulaTask(title = "Book a table", conversationId = "c", plan = listOf("a", "b", "c", "d"),
+            steps = listOf(com.nebula.assistant.data.TaskStep(label = "Opening the booking page", status = com.nebula.assistant.data.StepStatus.DONE)))
+        task = tk; live = true; hold(1.0)
+        task = tk.copy(steps = tk.steps + com.nebula.assistant.data.TaskStep(label = "Choosing 19:00 for 2", status = com.nebula.assistant.data.StepStatus.DONE)); hold(0.8); still("08-live-working")
+        voice = VoiceState.Session(); task = null; hold(0.8); live = false; hold(0.4)
 
         // ---- Circle to find
         voice = VoiceState.Session(VoiceState.Phase.LISTENING, "", startedAt = System.currentTimeMillis()); hold(0.7)
