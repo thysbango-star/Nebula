@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -53,6 +54,9 @@ import com.nebula.assistant.notch.Body
 import com.nebula.assistant.notch.Display
 import com.nebula.assistant.voice.VoiceState
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -119,6 +123,21 @@ fun NebulaEdge(
     var nowMs by remember { mutableLongStateOf(0L) }
     val open = remember { Animatable(0f) }
     val shrink = remember { Animatable(0f) }
+    val panelW = remember { Animatable(0f) }
+    val panelD = remember { Animatable(0f) }
+    /** The black band that drops from the top edge when the panel holds words (content keeps rounded corners below it). */
+    val bandD = remember { Animatable(0f) }
+    val panelR = remember { Animatable(0f) }
+    val sideA = remember { Animatable(0f) }
+    val sideD = remember { Animatable(0f) }
+    val sideR = remember { Animatable(0f) }
+    val sideF = remember { Animatable(0f) }
+    val sideAnchor = remember { Animatable(0f) }
+    val morph = remember { Animatable(0f) }
+    val orbX = remember { Animatable(Float.NaN) }
+    val orbY = remember { Animatable(Float.NaN) }
+    val orbS = remember { Animatable(0f) }
+    val lensA = remember { Animatable(0f) }
     LaunchedEffect(want) {
         if (want) {
             coroutineScope {
@@ -130,13 +149,16 @@ fun NebulaEdge(
             coroutineScope {
                 val start = withFrameNanos { it } - (t * 1e9f).toLong()
                 val clock = launch { while (true) withFrameNanos { t = (it - start) / 1e9f; nowMs = it / 1_000_000 } }
+                // Close in order: the shapes flow back into the edge first, then the screen grows back.
+                withTimeoutOrNull(520) { snapshotFlow { panelD.value < dp(2f) && bandD.value < dp(2f) && sideD.value < dp(2f) }.first { it } }
+                launch { shrink.animateTo(0f, tween(EdgeMotion.SHRINK, easing = EdgeMotion.quickOut)) }
                 open.animateTo(0f, tween(EdgeMotion.SHRINK, easing = EdgeMotion.quickOut))
                 clock.cancel()
             }
             onHidden()
         }
     }
-    LaunchedEffect(want, frozen) { shrink.animateTo(if (want && frozen) 1f else 0f, tween(EdgeMotion.SHRINK, easing = EdgeMotion.quickOut)) }
+    LaunchedEffect(want, frozen) { if (want) shrink.animateTo(if (frozen) 1f else 0f, tween(EdgeMotion.SHRINK, easing = EdgeMotion.quickOut)) }
 
     // ---- type
     val measurer = rememberTextMeasurer(cacheSize = 24)
@@ -175,19 +197,6 @@ fun NebulaEdge(
         }
     }
 
-    val panelW = remember { Animatable(0f) }
-    val panelD = remember { Animatable(0f) }
-    val panelR = remember { Animatable(0f) }
-    val sideA = remember { Animatable(0f) }
-    val sideD = remember { Animatable(0f) }
-    val sideR = remember { Animatable(0f) }
-    val sideF = remember { Animatable(0f) }
-    val sideAnchor = remember { Animatable(0f) }
-    val morph = remember { Animatable(0f) }
-    val orbX = remember { Animatable(Float.NaN) }
-    val orbY = remember { Animatable(Float.NaN) }
-    val orbS = remember { Animatable(0f) }
-    val lensA = remember { Animatable(0f) }
     val smooth = remember { floatArrayOf(0f) }
 
     val top = remember { ShapeBuilder() }
@@ -217,20 +226,26 @@ fun NebulaEdge(
             val step = min(EdgeMotion.WORD.toLong(), 1400L / words.size.coerceAtLeast(1))
             ((nowMs - revealAt) / step.coerceAtLeast(1)).toInt() + 1
         } else words.size
-        val bodyLayout: TextLayoutResult? = if (bodyText.isBlank()) null else measurer.measure(
+        val status = live && phase == VoiceState.Phase.THINKING
+        val bodyLayout: TextLayoutResult? = if (bodyText.isBlank() || status) null else measurer.measure(
             styled(words, shownWords, if (phase == VoiceState.Phase.THINKING) 0.62f else 1f),
             bodyStyle, constraints = Constraints(maxWidth = textW), maxLines = 12, overflow = TextOverflow.Ellipsis,
         )
         val hasText = bodyLayout != null
         val chipsH = if (chips.isNotEmpty() && hasText) dp(48f) else 0f
         val notchAlong = dp(124f)
-        val targetAlong = if (!voiceOn) dp(80f) else if (hasText) fullAlong else notchAlong
+        val textFillet = dp(14f)
+        // With words in it, the whole top edge drops as one black band and the content keeps rounded corners under
+        // it (no slivers where corners meet). The notch widens to a safe inset inside that band, so the change is liquid.
+        val bandCorner = max(cr, dp(28f))
+        val targetAlong = if (!voiceOn) dp(80f) else if (hasText) c.width - 2 * (bandCorner + textFillet) else if (status) dp(212f) else notchAlong
         val headDepth = (rowTop - c.top) + dp(40f)
         val targetDepth = if (!voiceOn) 0f else if (hasText) headDepth + dp(6f) + bodyLayout!!.size.height + dp(18f) + chipsH else headDepth + dp(6f)
         val targetCorner = if (hasText) dp(34f) else dp(23f)
         LaunchedEffect(targetAlong, targetDepth, targetCorner) {
             launch { panelW.animateTo(targetAlong, EdgeMotion.liquid()) }
             launch { panelD.animateTo(targetDepth, EdgeMotion.liquid()) }
+            launch { bandD.animateTo(if (hasText) targetDepth else 0f, EdgeMotion.liquid()) }
             launch { panelR.animateTo(targetCorner, EdgeMotion.liquid()) }
         }
 
@@ -259,12 +274,15 @@ fun NebulaEdge(
         // ---- orb targets
         val circling = dcaf as? Dcaf.Circling
         val sideShape = EdgeShape(dSide, sideAnchor.value, sideA.value, sideD.value, sideR.value, sideF.value)
-        val topShape = EdgeShape(Side.TOP, c.center.x, panelW.value, panelD.value, panelR.value, if (hasText) dp(14f) else dp(10f))
+        val topShape = EdgeShape(Side.TOP, c.center.x, panelW.value, panelD.value, panelR.value, if (hasText) textFillet else dp(10f))
         val topBody = topShape.body(c)
-        val expand = ((panelW.value - notchAlong) / (fullAlong - notchAlong).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val banded = bandD.value > dp(4f)
+        val panelLeft = if (banded) c.left else max(topBody.left, c.left)
+        val panelRight = if (banded) c.right else min(topBody.right, c.right)
+        val expand = ((panelW.value - notchAlong) / (dp(200f) - notchAlong)).coerceIn(0f, 1f)
         // The orb sits in the voice notch (placed directly, so it rides the panel as it widens), rides your finger
         // while you circle, then flows into the bump on the far edge.
-        val voiceOrb = Offset(lerpF(c.center.x, topBody.left + dp(32f), expand), rowTop + dp(18f))
+        val voiceOrb = Offset(lerpF(c.center.x, panelLeft + dp(32f), expand), rowTop + dp(18f))
         val dcafOrb: Offset? = when {
             circling != null && circling.points.isNotEmpty() -> circling.points.last()
             found != null -> {
@@ -273,7 +291,7 @@ fun NebulaEdge(
             }
             else -> null
         }
-        val orbSize = when { circling != null -> dp(34f); found != null -> dp(28f); voiceOn -> dp(26f); else -> 0f }
+        val orbSize = when { circling != null -> dp(34f); found != null -> dp(28f); voiceOn -> dp(28f); else -> 0f }
         LaunchedEffect(orbSize) { orbS.animateTo(orbSize, tween(EdgeMotion.ORB, easing = EdgeMotion.quickOut)) }
         LaunchedEffect(dcafOrb?.x, dcafOrb?.y) {
             val tg = dcafOrb ?: return@LaunchedEffect
@@ -399,26 +417,32 @@ fun NebulaEdge(
             }
 
             // 4. The liquid shapes: black, joined to the edge.
-            top.build(topShape, c)?.let { drawPath(it, Color.Black, alpha = a) }
-            if (voiceOn) hits.top = topBody
-            side.build(sideShape, c)?.let { drawPath(it, Color.Black, alpha = a) }
+            top.build(topShape, c)?.let { drawPath(it, Color.Black) }
+            val bd = bandD.value
+            if (bd > 0.5f) {
+                val band = Path().apply { addRect(Rect(c.left - dp(2f), c.top - dp(60f), c.right + dp(2f), c.top + bd + bandCorner)) }
+                val below = Path().apply { addRoundRect(RoundRect(Rect(c.left, c.top + bd, c.right, c.top + bd + bandCorner * 4), CornerRadius(bandCorner))) }
+                drawPath(Path().apply { op(band, below, PathOperation.Difference) }, Color.Black)
+            }
+            if (voiceOn) hits.top = if (banded) Rect(c.left, c.top, c.right, c.top + bd) else topBody
+            side.build(sideShape, c)?.let { drawPath(it, Color.Black) }
             if (found != null) { hits.side = sideShape.body(c); hits.sideRight = dSide == Side.RIGHT }
 
             // 5. Voice panel contents.
             if (voiceOn && panelD.value > dp(8f)) {
                 val la = ((panelD.value - dp(20f)) / dp(20f)).coerceIn(0f, 1f) * a
                 if (expand > 0.6f) drawText(labelLayout, color = if (phase == VoiceState.Phase.ERROR) Color(0xFFFF8A80) else EdgeDim,
-                    topLeft = Offset(topBody.left + dp(56f), rowTop + dp(18f) - labelLayout.size.height / 2f), alpha = la * ((expand - 0.6f) / 0.4f))
+                    topLeft = Offset(panelLeft + dp(56f), rowTop + dp(18f) - labelLayout.size.height / 2f), alpha = la * ((expand - 0.6f) / 0.4f))
                 if (bodyLayout != null) {
                     val ta = ((panelD.value - headDepth) / dp(30f)).coerceIn(0f, 1f) * a
-                    drawText(bodyLayout, topLeft = Offset(topBody.left + dp(20f), c.top + headDepth + dp(6f)), alpha = ta)
+                    drawText(bodyLayout, topLeft = Offset(panelLeft + dp(20f), c.top + headDepth + dp(6f)), alpha = ta)
                     if (chips.isNotEmpty()) {
-                        var x = topBody.left + dp(20f)
+                        var x = panelLeft + dp(20f)
                         val y = c.top + headDepth + dp(6f) + bodyLayout.size.height + dp(12f)
                         chipLayouts.forEachIndexed { i, l ->
                             val w = l.size.width + dp(28f); val h = dp(34f)
                             val rect = Rect(x, y, x + w, y + h)
-                            if (rect.right <= topBody.right - dp(16f)) {
+                            if (rect.right <= panelRight - dp(16f)) {
                                 drawRoundRect(Color.White.copy(alpha = 0.12f * ta), rect.topLeft, rect.size, CornerRadius(h / 2))
                                 drawRoundRect(Color.White.copy(alpha = 0.18f * ta), rect.topLeft, rect.size, CornerRadius(h / 2), style = Stroke(dp(1f)))
                                 drawText(l, topLeft = Offset(x + dp(14f), y + (h - l.size.height) / 2f), alpha = ta)
@@ -517,7 +541,7 @@ internal fun splitWords(s: String): List<Word> {
     var bold = false
     s.split("**").forEachIndexed { i, part ->
         bold = i % 2 == 1
-        Regex("\\S+\\s*").findAll(part).forEach { out += Word(it.value, bold) }
+        Regex("\\s*\\S+\\s*").findAll(part).forEach { out += Word(it.value, bold) }
     }
     return out
 }

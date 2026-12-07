@@ -123,7 +123,7 @@ internal fun DrawScope.edgeLight(c: Rect, radius: Float, level: Float, spin: Flo
     }
     val wide = 26f * density * (0.7f + 0.6f * level)
     clipPath(clip) {
-        listOf(wide to 0.10f, wide * 0.5f to 0.20f, wide * 0.22f to 0.42f).forEach { (w, a) ->
+        listOf(wide to 0.12f, wide * 0.36f to 0.30f).forEach { (w, a) ->
             drawRoundRect(sweep, c.topLeft, c.size, CornerRadius(radius), alpha = a * alpha * (0.55f + 0.45f * level), style = Stroke(w))
         }
     }
