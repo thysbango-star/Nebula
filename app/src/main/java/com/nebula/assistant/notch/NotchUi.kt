@@ -163,7 +163,10 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
     val ringer = c.ringer.takeIf { prefs.notchRinger }
     val mode = when {
         s.preview -> Mode.PREVIEW
-        s.voice.active -> Mode.VOICE // Hey Nebula always shows, even with the notch's extras switched off
+        // Hey Nebula always shows, even with the notch's extras switched off. With the Nebula 3.0 edge on, the edge
+        // shows it (out of the top edge), so the island stays out of the way, except in games.
+        s.voice.active && (s.voice.gaming || !prefs.edgeLook) -> Mode.VOICE
+        s.voice.active -> Mode.NONE
         !prefs.notchEnabled -> Mode.NONE
         c.unlock != null -> Mode.UNLOCK
         s.beam !is BeamUi.Idle -> Mode.BEAM

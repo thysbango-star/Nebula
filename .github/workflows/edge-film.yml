@@ -1,0 +1,65 @@
+name: Edge film
+
+# Records the Nebula Edge (Nebula 3.0) from the real composable (Robolectric, test clock, 30 fps) into one video and a
+# set of named stills. Committed to the `edge-film` branch so it can be fetched with git.
+
+on:
+  push:
+    branches: [main, nebula-3-edge]
+    paths:
+      - 'app/src/main/java/com/nebula/assistant/edge/**'
+      - 'app/src/test/java/com/nebula/assistant/edge/**'
+      - '.github/workflows/edge-film.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: edge-film
+  cancel-in-progress: true
+
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Record
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.nebula.assistant.edge.EdgeFilm' -Pfilm -Pffmpeg="$(which ffmpeg)" 2>&1 | tee film.log
+          ls -la build/notch-film | head -40
+
+      - name: Save log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: edge-film-log
+          path: |
+            film.log
+            app/build/reports/tests
+
+      - name: Publish to the edge-film branch
+        if: always()
+        run: |
+          mkdir -p /tmp/film
+          cp build/notch-film/edge-animations.mp4 build/notch-film/still-*.png /tmp/film/ 2>/dev/null || true
+          tail -c 60000 film.log > /tmp/film/film.log || true
+          cd /tmp/film
+          git init -q -b edge-film
+          git config user.name "Nebula CI"; git config user.email "ci@nebula.local"
+          git add . && git commit -q -m "Edge film from ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" edge-film

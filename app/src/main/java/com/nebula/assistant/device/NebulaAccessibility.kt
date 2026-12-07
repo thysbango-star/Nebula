@@ -369,26 +369,39 @@ class NebulaAccessibility : AccessibilityService() {
     /** JPEG (base64) of the screen, ~720 px wide, for the vision model. Android 11+. */
     suspend fun screenshotJpeg(): String? {
         if (android.os.Build.VERSION.SDK_INT < 30) return null
-        return withTimeoutOrNull(5000) {
-            suspendCancellableCoroutine<String?> { cont ->
-                takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                    override fun onSuccess(r: ScreenshotResult) {
-                        val out = runCatching {
-                            val hw = android.graphics.Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace)!!
-                            val soft = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-                            r.hardwareBuffer.close()
-                            val w = 720; val h = (soft.height * w.toFloat() / soft.width).toInt()
-                            val small = android.graphics.Bitmap.createScaledBitmap(soft, w, h, true)
-                            val bos = java.io.ByteArrayOutputStream()
-                            small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 72, bos)
-                            android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
-                        }.getOrNull()
-                        if (cont.isActive) cont.resume(out)
-                    }
-                    override fun onFailure(code: Int) { if (cont.isActive) cont.resume(null) }
-                })
-            }
+        // The Nebula Edge is holding the screen still: what's underneath can't have changed, so use its picture.
+        com.nebula.assistant.edge.EdgeBus.frozen?.let { f ->
+            if (!com.nebula.assistant.edge.EdgeBus.live.value) runCatching { encodeJpeg(f) }.getOrNull()?.let { return it }
         }
+        val hide = com.nebula.assistant.edge.EdgeBus.hideForShot
+        hide?.invoke(true)
+        if (hide != null) delay(80) // let the edge window disappear before the shot
+        try {
+            return withTimeoutOrNull(5000) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                        override fun onSuccess(r: ScreenshotResult) {
+                            val out = runCatching {
+                                val hw = android.graphics.Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace)!!
+                                val soft = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                                r.hardwareBuffer.close()
+                                encodeJpeg(soft)
+                            }.getOrNull()
+                            if (cont.isActive) cont.resume(out)
+                        }
+                        override fun onFailure(code: Int) { if (cont.isActive) cont.resume(null) }
+                    })
+                }
+            }
+        } finally { hide?.invoke(false) }
+    }
+
+    private fun encodeJpeg(soft: android.graphics.Bitmap): String {
+        val w = 720; val h = (soft.height * w.toFloat() / soft.width).toInt()
+        val small = android.graphics.Bitmap.createScaledBitmap(soft, w, h, true)
+        val bos = java.io.ByteArrayOutputStream()
+        small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 72, bos)
+        return android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
     }
 
     companion object {

@@ -112,6 +112,8 @@ class NebulaPrefs(context: Context) {
 
     // Nebula Notch
     var notchEnabled: Boolean get() = bool("notch_enabled", true); set(v) = setBool("notch_enabled", v)
+    /** Nebula 3.0: the screen shrinks back and Nebula flows in from the black edge (off: the classic glow). */
+    var edgeLook: Boolean get() = bool("edge_look", true); set(v) = setBool("edge_look", v)
     var notchMusic: Boolean get() = bool("notch_music", true); set(v) = setBool("notch_music", v)
     var notchCalls: Boolean get() = bool("notch_calls", true); set(v) = setBool("notch_calls", v)
     var notchMessages: Boolean get() = bool("notch_messages", true); set(v) = setBool("notch_messages", v)

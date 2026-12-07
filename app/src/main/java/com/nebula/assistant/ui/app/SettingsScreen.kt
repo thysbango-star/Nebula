@@ -1,5 +1,6 @@
 package com.nebula.assistant.ui.app
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -110,7 +111,15 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
             Keyed(tick) {
                 Toggle("Conversation mode", "After Nebula answers it keeps listening a few seconds, so you can just ask a follow-up.", prefs.followUps) { prefs.followUps = it; tick++ }
                 Toggle("Share my screen", "Nebula looks at your screen when you ask something, so it understands what you're looking at. Needs Screen control (Android 11+).", prefs.screenShare) { prefs.screenShare = it; tick++ }
+                Toggle("Nebula 3.0 edge", "Your screen shrinks back and Nebula flows in from the black edge, like Siri on iPhone. Draw a loop round anything on screen to find out what it is. Off: the classic glow.", prefs.edgeLook) { prefs.edgeLook = it; tick++ }
             }
+            val assistCtx = androidx.compose.ui.platform.LocalContext.current
+            Text("Make Nebula your digital assistant, so holding the side key or the home handle opens it: tap here, then choose Nebula under Digital assistant app.",
+                style = MaterialTheme.typography.bodySmall, color = p.dim,
+                modifier = Modifier.padding(top = 8.dp).clickable {
+                    val tries = listOf(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, android.provider.Settings.ACTION_SETTINGS)
+                    tries.firstOrNull { a -> runCatching { assistCtx.startActivity(android.content.Intent(a).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+                })
         }
 
         NameCoach(prefs)

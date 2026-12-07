@@ -94,14 +94,24 @@
             android:taskAffinity="com.nebula.assistant.panel"
             android:theme="@style/Theme.Nebula.Panel" />
 
-        <!-- Invisible: lets the Notch start a voice chat from inside any app. -->
+        <!-- Invisible: lets the Notch start a voice chat from inside any app. It is also the assist entry, so Nebula
+             can be picked as the phone's digital assistant (long-press the side key or the home handle). -->
         <activity
             android:name=".ui.TalkActivity"
-            android:exported="false"
+            android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity="com.nebula.assistant.talk"
-            android:theme="@style/Theme.Nebula.Invisible" />
+            android:theme="@style/Theme.Nebula.Invisible">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- Rovian Intelligence: home-screen widgets -->
         <receiver android:name=".widgets.VoiceWidget" android:exported="true" android:label="@string/app_name">

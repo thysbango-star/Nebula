@@ -65,6 +65,8 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
     private var lp: WindowManager.LayoutParams? = null
     private var glowView: ComposeView? = null
     private var clickView: ComposeView? = null
+    /** Nebula 3.0: the edge (under the island, over everything else). */
+    private var edge: com.nebula.assistant.edge.EdgeController? = null
     private var clickTouchable: Boolean? = null
     private val owner = OverlayOwner()
 
@@ -127,6 +129,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         // Layers, bottom to top: glow, R3cket points, island (so the island is never covered).
         val gp = fullScreen(false).apply { title = "Nebula Glow" }
         glowView = compose { GlowOverlay() }.also { v -> v.visibility = View.GONE; glowLp = gp; runCatching { wm.addView(v, gp) } }
+        edge = com.nebula.assistant.edge.EdgeController(service, wm) { content -> compose(content) }.also { it.cutoutBottom = cutoutHeightPx().toFloat(); it.start() }
         val kp = fullScreen(false).apply { title = "R3cket points" }
         clickView = compose { ClickerOverlay(service) }.also { v -> v.visibility = View.GONE; clickLp = kp; runCatching { wm.addView(v, kp) } }
         val cv = compose { NotchUi(this@NotchController) }
@@ -176,7 +179,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         scope.launch { com.nebula.assistant.sports.Sports.run(prefs) }
         // Full-screen glow while Nebula is listening (not in games).
         scope.launch {
-            VoiceState.session.collect { s -> if (s.active && !s.gaming) showGlow() else if (!s.active) hideGlowSoon() }
+            VoiceState.session.collect { s -> if (s.active && !s.gaming && !prefs.edgeLook) showGlow() else if (!s.active || prefs.edgeLook) hideGlowSoon() }
         }
         // R3cket: tap-point markers, and keep the screen awake while gaming.
         scope.launch {
@@ -260,6 +263,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         runCatching { service.contentResolver.unregisterContentObserver(volumeObserver) }
         runCatching { service.unregisterReceiver(screenReceiver) }
         runCatching { service.getSharedPreferences("nebula", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefListener) }
+        edge?.stop(); edge = null
         listOfNotNull(view, glowView, clickView).forEach { runCatching { wm.removeView(it) } }
         view = null; glowView = null; clickView = null; lp = null
         owner.stop()

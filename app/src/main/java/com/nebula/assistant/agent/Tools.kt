@@ -123,9 +123,13 @@ class ToolExecutor(private val context: Context, private val prefs: NebulaPrefs,
         return runCatching { JSONObject(json).put("screen_now", snap.describe(70).take(3200)).toString() }.getOrDefault(json)
     }
 
+    /** Tools that act on the real screen: the Nebula Edge stops freezing it and lets the taps through. */
+    private val SCREEN_TOOLS = setOf("tap", "type_text", "scroll", "navigate", "open_app", "play_music", "open_url", "collect_list", "send_whatsapp", "call", "autoclicker")
+
     private val sensitiveTap = Regex("\\b(pay|buy|purchase|order|checkout|check out|transfer|send money|delete|remove|uninstall|erase|reset|subscribe|confirm payment|place order)\\b", RegexOption.IGNORE_CASE)
 
     suspend fun run(name: String, args: JSONObject, callId: String, taskId: String?): ToolOutcome {
+        if (name in SCREEN_TOOLS) com.nebula.assistant.edge.EdgeBus.screenWork()
         return try { exec(name, args, callId, taskId) } catch (e: Exception) {
             ToolOutcome(result(false, false, "Tool error: ${e.message}"), step("$name failed", false, false, e.message ?: "error"))
         }
