@@ -34,7 +34,7 @@ import kotlin.math.sin
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w392dp-h850dp-xhdpi")
-class EdgeFilm {
+open class EdgeFilm {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val fps = 30
@@ -60,10 +60,14 @@ class EdgeFilm {
         override fun openTask(taskId: String) {}
     }
 
+    /** File-name prefix, so the sharper (3x) recording can sit beside the normal one. */
+    protected open val name = "edge"
+
     @Test
     fun film() {
         assumeTrue(System.getProperty("nebula.film") == "1")
-        out = File(System.getProperty("nebula.filmDir") ?: "build/edge-film").apply { deleteRecursively(); mkdirs() }
+        out = File(System.getProperty("nebula.filmDir") ?: "build/edge-film").apply { mkdirs() }
+        out.listFiles()?.filter { it.name.startsWith("$name-") || (name == "edge" && it.name.startsWith("still-")) }?.forEach { it.delete() }
         val dm = rule.activity.resources.displayMetrics
         val w = dm.widthPixels; val h = dm.heightPixels
         val app = appScreen(w, h)
@@ -182,7 +186,7 @@ class EdgeFilm {
         val tool = System.getProperty("nebula.ffmpeg").orEmpty()
         if (raw == null && tool.isNotEmpty() && File(tool).canExecute()) {
             ffmpeg = ProcessBuilder(tool, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${w}x$h", "-r", "$fps", "-i", "-",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", File(out, "edge-animations.mp4").absolutePath)
+                "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", File(out, "$name-animations.mp4").absolutePath)
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.INHERIT).start()
             raw = java.io.BufferedOutputStream(ffmpeg!!.outputStream, 1 shl 22)
         }
@@ -193,6 +197,7 @@ class EdgeFilm {
 
     /** Saves the last frame as a named still. */
     private fun still(name: String) {
+        if (this.name != "edge") return
         last?.let { b -> File(out, "still-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
@@ -200,4 +205,10 @@ class EdgeFilm {
         raw?.close(); ffmpeg?.waitFor(); raw = null
         println("Edge film: $frame frames")
     }
+}
+
+/** The same film at 3x density (1176 × 2550), sharp enough for close-ups in promo films. */
+@Config(sdk = [34], qualifiers = "w392dp-h850dp-xxhdpi")
+class EdgeFilmHd : EdgeFilm() {
+    override val name = "edge-hd"
 }
