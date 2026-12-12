@@ -3,6 +3,7 @@ package com.nebula.assistant.notch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -74,6 +76,8 @@ data class IslandState(
     val goal: Sports.Score? = null,
     val beam: BeamUi = BeamUi.Idle,
     val mood: com.nebula.assistant.mood.MoodUi = com.nebula.assistant.mood.MoodUi.Idle,
+    /** The Search or Ask panel is open. */
+    val asking: Boolean = false,
 )
 
 internal enum class Mode { NONE, PREVIEW, UNLOCK, CALL, VOICE, VOLUME, CHARGE, RINGER, DEVICE, R3CKET, MESSAGE, TASK, MUSIC, MUSIC_OPEN, GAME, SPORTS, SPORTS_OPEN, GOAL, LIVE, LIVE_OPEN, BEAM, MOOD }
@@ -105,6 +109,7 @@ fun NotchUi(c: NotchController) {
         goal = Sports.goal.collectAsState().value,
         beam = BeamController.ui.collectAsState().value,
         mood = com.nebula.assistant.mood.MoodPlay.ui.collectAsState().value,
+        asking = com.nebula.assistant.assist.AskSession.panelOpen.collectAsState().value,
     )
     Island(state, c, onGoalDone = { Sports.clearGoal() }, onPanel = { R3cket.panel.value = it })
 }
@@ -163,10 +168,11 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
     val ringer = c.ringer.takeIf { prefs.notchRinger }
     val mode = when {
         s.preview -> Mode.PREVIEW
-        // Hey Nebula always shows, even with the notch's extras switched off. With the Nebula 3.0 edge on, the edge
-        // shows it (out of the top edge), so the island stays out of the way, except in games.
-        s.voice.active && (s.voice.gaming || !prefs.edgeLook) -> Mode.VOICE
-        s.voice.active -> Mode.NONE
+        // Nebula Intelligence lives in the island (like Siri in the Dynamic Island), even with the notch's extras
+        // switched off. The screen edge is only for Circle to find now.
+        s.voice.active -> Mode.VOICE
+        // Search or Ask is open: the island steps aside, the panel's bar takes its place.
+        s.asking -> Mode.NONE
         !prefs.notchEnabled -> Mode.NONE
         c.unlock != null -> Mode.UNLOCK
         s.beam !is BeamUi.Idle -> Mode.BEAM
@@ -235,7 +241,7 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
                 launch { r.animateTo(target.r.value, big) }
             }
             with(d) {
-                if (mode == Mode.NONE) { if (prefs.beamDoubleTap) c.fit(target.w.roundToPx(), (target.h + 8.dp).roundToPx(), 60) else c.fit(1, 1, 60) }
+                if (mode == Mode.NONE) { if (prefs.beamDoubleTap || prefs.askSwipe) c.fit(target.w.roundToPx(), (target.h + 8.dp).roundToPx(), 60) else c.fit(1, 1, 60) }
                 else c.fit(target.w.roundToPx() + 8, (target.h + 10.dp).roundToPx(), 60)
             }
         }
@@ -244,7 +250,8 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
         val expanded = target.r.value > pillH.value / 2 + 1
         val glowAlpha by animateFloatAsState(if (expanded && !lite) 1f else 0f, tween(450), label = "glow")
         // The rim spins only while it's visible — an idle island never redraws.
-        val listening = shown == Mode.VOICE && s.voice.phase == VoiceState.Phase.LISTENING && !lite
+        val listening = shown == Mode.VOICE && !s.voice.gaming && (s.voice.phase == VoiceState.Phase.LISTENING || s.voice.phase == VoiceState.Phase.THINKING) && !lite
+        val thinRim = shown == Mode.VOICE
         val rimBase by animateFloatAsState(if (listening) 0.85f else 0f, tween(400), label = "rimBase")
         val spin = remember { Animatable(0f) }
         val rimOn = rim.value > 0.01f || rimBase > 0.01f
@@ -277,16 +284,28 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
                         // The Nebula rim: a comet of ember → flame → ruby running round the edge.
                         val ra = maxOf(rim.value, rimBase)
                         if (ra > 0.01f) {
-                            val sw = 1.6.dp.toPx()
-                            // the gradient turns, not the shape
+                            val sw = (if (thinRim) 1.2.dp else 1.6.dp).toPx()
+                            // the gradient turns, not the shape. Nebula Intelligence: a thin glow all the way round
+                            // (iOS 27's Siri), in the sphere's colours; everything else: the ember comet.
                             val deg = spin.value; val cx = size.width / 2; val cy = size.height / 2
                             val comet = object : ShaderBrush() {
-                                override fun createShader(size: Size): Shader = android.graphics.SweepGradient(cx, cy,
-                                    intArrayOf(0, 0, Ember.toArgb(), Flame.toArgb(), Ruby.toArgb(), 0), floatArrayOf(0f, 0.55f, 0.72f, 0.86f, 0.96f, 1f))
+                                override fun createShader(size: Size): Shader = (if (thinRim) android.graphics.SweepGradient(cx, cy,
+                                    intArrayOf(Ember.toArgb(), Flame.toArgb(), Violet.toArgb(), Sky.toArgb(), Ember.toArgb()), floatArrayOf(0f, 0.28f, 0.55f, 0.8f, 1f))
+                                    else android.graphics.SweepGradient(cx, cy,
+                                    intArrayOf(0, 0, Ember.toArgb(), Flame.toArgb(), Ruby.toArgb(), 0), floatArrayOf(0f, 0.55f, 0.72f, 0.86f, 0.96f, 1f)))
                                     .apply { setLocalMatrix(android.graphics.Matrix().apply { setRotate(deg, cx, cy) }) }
                             }
                             drawRoundRect(comet, Offset(sw / 2, sw / 2), Size(size.width - sw, size.height - sw), CornerRadius(rr), alpha = ra, style = Stroke(sw))
                         }
+                    }
+                    .pointerInput(shown, prefs.askSwipe) {
+                        // Swipe down on the notch: Search or Ask (iOS 27). From the resting notch or a compact view.
+                        if (!prefs.askSwipe || shown !in setOf(Mode.NONE, Mode.MUSIC, Mode.SPORTS, Mode.LIVE, Mode.TASK)) return@pointerInput
+                        var pulled = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { pulled = 0f },
+                            onDragEnd = { if (pulled > 24.dp.toPx()) com.nebula.assistant.assist.AskActivity.open(ctx) },
+                        ) { change, dy -> pulled += dy; if (pulled > 6.dp.toPx()) change.consume() }
                     }
                     .combinedClickable(
                         enabled = shown in setOf(Mode.MUSIC, Mode.TASK, Mode.VOLUME, Mode.GAME, Mode.SPORTS, Mode.SPORTS_OPEN, Mode.GOAL, Mode.LIVE, Mode.LIVE_OPEN, Mode.CHARGE) ||
@@ -326,7 +345,7 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
                             Mode.PREVIEW -> PreviewView()
                             Mode.UNLOCK -> UnlockView(c.unlock == NotchController.UnlockPhase.SUCCESS, pillH)
                             Mode.CALL -> s.call?.let { CallView(it) }
-                            Mode.VOICE -> if (s.voice.gaming) VoiceCompact(s.voice, pillH) else VoiceView(s.voice, c)
+                            Mode.VOICE -> if (s.voice.gaming) VoiceCompact(s.voice, pillH) else IntelligenceView(s.voice, c, active, pillH)
                             Mode.VOLUME -> c.volume?.let { VolumeView(it.first, it.second, pillH) }
                             Mode.CHARGE -> charge?.let { ChargeView(it, pillH) }
                             Mode.RINGER -> ringer?.let { RingerView(it, pillH) }
@@ -379,12 +398,7 @@ private fun geoFor(mode: Mode, pillH: Dp, s: IslandState, sport: Sports.Game?): 
         Mode.MESSAGE -> Geo(full, 172.dp, card)
         Mode.MUSIC_OPEN -> Geo(full, 212.dp, 38.dp)
         Mode.R3CKET -> r3cketGeo(s.clicker.editing, pillH)
-        Mode.VOICE -> if (v.gaming) Geo(340.dp, pillH + 6.dp, (pillH + 6.dp) / 2) else {
-            val text = if ((v.phase == VoiceState.Phase.LISTENING && !(v.followUp && v.transcript.isBlank())) || v.phase == VoiceState.Phase.THINKING) v.transcript else v.reply
-            val lines = ceil(text.length / 34f).toInt().coerceIn(1, 9)
-            val extra = if (v.sources.isNotEmpty() && v.phase != VoiceState.Phase.LISTENING) 36 else 0
-            Geo(full, (120 + lines * 25 + extra).coerceIn(156, 420).dp, card)
-        }
+        Mode.VOICE -> if (v.gaming) Geo(340.dp, pillH + 6.dp, (pillH + 6.dp) / 2) else intelligenceGeo(v, pillH, full)
     }
 }
 

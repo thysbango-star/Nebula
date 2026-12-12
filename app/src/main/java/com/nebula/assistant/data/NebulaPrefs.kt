@@ -152,6 +152,8 @@ class NebulaPrefs(context: Context) {
     var widgetRefresh: Int get() = sp.getInt("widget_refresh", 30); set(v) = sp.edit().putInt("widget_refresh", v.coerceIn(15, 180)).apply()
     // Nebula Beam
     var beamDoubleTap: Boolean get() = bool("beam_double_tap", true); set(v) = setBool("beam_double_tap", v)
+    /** Swipe down on the notch for Search or Ask. */
+    var askSwipe: Boolean get() = bool("ask_swipe", true); set(v) = setBool("ask_swipe", v)
     /** Mood PLAY: the TV screen's theme ("auto" picks one from each cover) and TVs that said yes (id → token / key). */
     var moodTheme: String get() = sp.getString("mood_theme", "auto") ?: "auto"; set(v) = sp.edit().putString("mood_theme", v).apply()
     var moodTvs: String get() = sp.getString("mood_tvs", "{}") ?: "{}"; set(v) = sp.edit().putString("mood_tvs", v).apply()

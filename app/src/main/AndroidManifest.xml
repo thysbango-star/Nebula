@@ -113,6 +113,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Search or Ask: swipe down on the notch. The answer opens from the notch. -->
+        <activity
+            android:name=".assist.AskActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.nebula.assistant.ask"
+            android:theme="@style/Theme.Nebula.Ask"
+            android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
+
         <!-- Rovian Intelligence: home-screen widgets -->
         <receiver android:name=".widgets.VoiceWidget" android:exported="true" android:label="@string/app_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

@@ -676,6 +676,7 @@ private fun BeamGroup(prefs: NebulaPrefs) {
             style = MaterialTheme.typography.bodySmall, color = p.dim)
         Keyed(tick) {
             Toggle("Double-tap the notch", "Opens Beam. While it's on, the area over the camera takes taps.", prefs.beamDoubleTap) { prefs.beamDoubleTap = it; tick++ }
+            Toggle("Swipe down on the notch", "Search or Ask: type a question, and the answer opens from the notch.", prefs.askSwipe) { prefs.askSwipe = it; tick++ }
             Toggle("Haptics", "A tap when a Beam starts, arrives or lands.", prefs.beamHaptics) { prefs.beamHaptics = it; tick++ }
             Toggle("Offer Beam Link when it fails", "A QR fallback if a device can't be reached.", prefs.beamLinkFallback) { prefs.beamLinkFallback = it; tick++ }
         }
