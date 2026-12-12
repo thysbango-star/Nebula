@@ -1,0 +1,63 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.11.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugResValues
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebug
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets
+> Task :app:processDebugManifestForPackage
+> Task :app:processDebugResources
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/agent/GroqClient.kt:100:17 Check for instance is always 'true'.
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/beam/BeamController.kt:219:73 'field SSID: String!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/beam/BeamController.kt:219:104 'field preSharedKey: String!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/notch/MusicPlayer.kt:216:39 'val Icons.Rounded.OpenInNew: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.OpenInNew.
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/notch/NotchController.kt:138:96 'static field FLAG_SHOW_WHEN_LOCKED: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/notch/SportsFx.kt:160:40 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/notch/SportsFx.kt:161:17 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/notch/SportsFx.kt:161:62 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/notch/SystemViews.kt:74:39 'val Icons.Rounded.VolumeOff: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.VolumeOff.
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/notch/SystemViews.kt:74:68 'val Icons.Rounded.VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Rounded.VolumeUp.
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/notch/SystemViews.kt:324:161 'fun acceptRingingCall(): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/voice/GlowOverlay.kt:142:28 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/voice/GlowOverlay.kt:143:28 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/voice/GlowOverlay.kt:144:27 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+w: file:///home/runner/work/Nebula/Nebula/app/src/main/java/com/nebula/assistant/voice/GlowOverlay.kt:145:27 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+
+> Task :app:compileDebugJavaWithJavac NO-SOURCE
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+
+> Task :app:testDebugUnitTest
+
+EdgeFilm > film STANDARD_OUT
+    Edge film: 719 frames
+
+AssistantFilm > film STANDARD_OUT
+    Assistant film: 991 frames
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797055716049.json
+
+BUILD SUCCESSFUL in 1m 35s
+26 actionable tasks: 26 executed
