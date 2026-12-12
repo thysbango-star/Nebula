@@ -110,10 +110,10 @@ internal fun intelligenceGeo(v: VoiceState.Session, pillH: Dp, full: Dp): Geo {
             Geo(full, (88 + lines * 28).coerceIn(120, 240).dp, card)
         }
         else -> {
-            val lines = ceil(v.reply.length / 36f).toInt().coerceIn(1, 11)
+            val lines = ceil(v.reply.length / 29f).toInt().coerceIn(1, 12)
             val echo = if (v.transcript.isNotBlank()) 22 else 0
             val src = if (v.sources.isNotEmpty()) 38 else 0
-            Geo(full, (124 + lines * 25 + echo + src).coerceIn(176, 460).dp, card)
+            Geo(full, (132 + lines * 25 + echo + src).coerceIn(180, 480).dp, card)
         }
     }
 }
@@ -335,10 +335,10 @@ internal fun NebulaSphere(size: Dp, phase: VoiceState.Phase, level: Float, modif
                 val ang = a * w + ph
                 val orbit = r * (0.36f + 0.14f * sin(a * 0.6f + i * 1.7f))
                 val p = Offset(c.x + cos(ang) * orbit, c.y + sin(ang) * orbit * 0.82f)
-                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.95f), col.copy(alpha = 0f)), p, r * 0.92f), r * 0.92f, p, blendMode = BlendMode.Plus)
+                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.78f), col.copy(alpha = 0f)), p, r * 0.74f), r * 0.74f, p, blendMode = BlendMode.Plus)
             }
             // glass: a soft highlight up top, a little shade below
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.5f), Color.Transparent), Offset(c.x - r * 0.32f, c.y - r * 0.42f), r * 0.6f), r, c)
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.34f), Color.Transparent), Offset(c.x - r * 0.34f, c.y - r * 0.46f), r * 0.42f), r, c)
             drawCircle(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.32f)), c.y, c.y + r), r, c)
             if (phase == VoiceState.Phase.ERROR) drawCircle(Red.copy(alpha = 0.5f), r, c)
         }
