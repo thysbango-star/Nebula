@@ -40,7 +40,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.nebula.assistant.edge.EdgeFilm' -Pfilm -Pffmpeg="$(which ffmpeg)" 2>&1 | tee film.log
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.nebula.assistant.edge.EdgeFilm*' -Pfilm -Pffmpeg="$(which ffmpeg)" 2>&1 | tee film.log
           ls -la build/notch-film | head -40
 
       - name: Save log
