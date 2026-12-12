@@ -56,7 +56,7 @@ jobs:
         if: always()
         run: |
           mkdir -p /tmp/film
-          cp build/notch-film/edge-animations.mp4 build/notch-film/still-*.png /tmp/film/ 2>/dev/null || true
+          cp build/notch-film/edge*-animations.mp4 build/notch-film/still-*.png /tmp/film/ 2>/dev/null || true
           tail -c 60000 film.log > /tmp/film/film.log || true
           cd /tmp/film
           git init -q -b edge-film

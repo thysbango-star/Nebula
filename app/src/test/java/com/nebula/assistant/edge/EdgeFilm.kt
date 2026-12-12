@@ -63,7 +63,7 @@ class EdgeFilm {
     @Test
     fun film() {
         assumeTrue(System.getProperty("nebula.film") == "1")
-        out = File(System.getProperty("nebula.filmDir") ?: "build/edge-film").apply { deleteRecursively(); mkdirs() }
+        out = File(System.getProperty("nebula.filmDir") ?: "build/edge-film").apply { mkdirs() }
         val dm = rule.activity.resources.displayMetrics
         val w = dm.widthPixels; val h = dm.heightPixels
         val app = appScreen(w, h)

@@ -68,6 +68,8 @@ class EdgeController(
     private var looking: Job? = null
     /** Bottom of the camera cut-out, so nothing sits under the camera. */
     var cutoutBottom by mutableStateOf(0f)
+    /** Circle to find uses the screen edge; voice uses the iOS 27-style orb. Stays on the edge until it has closed. */
+    private var edgeMode by mutableStateOf(false)
 
     val enabled get() = prefs.edgeLook
 
@@ -89,7 +91,8 @@ class EdgeController(
             val live by EdgeBus.live.collectAsState()
             val tasks by com.nebula.assistant.data.Store.tasks.collectAsState()
             val task = tasks.firstOrNull { it.isActive && !it.isReminder }
-            NebulaEdge(voice, dcaf, live, shot, soft, cutoutBottom, this@EdgeController, onHidden = { hidden() }, task = task)
+            if (edgeMode || dcaf !is Dcaf.Idle) NebulaEdge(voice, dcaf, live, shot, soft, cutoutBottom, this@EdgeController, onHidden = { hidden() }, task = task)
+            else NebulaVoice27(voice, soft, cutoutBottom, this@EdgeController, onHidden = { hidden() }, task = task)
         }
         v.visibility = View.GONE
         runCatching { wm.addView(v, p); view = v; lp = p }
@@ -99,6 +102,7 @@ class EdgeController(
         scope.launch {
             combine(VoiceState.session, EdgeBus.dcaf, EdgeBus.live) { s, d, l -> Triple(s, d, l) }.collect { (s, d, l) ->
                 val want = enabled && ((s.active && !s.gaming) || d !is Dcaf.Idle)
+                if (d !is Dcaf.Idle) edgeMode = true
                 if (want && !showing) show()
                 if (l) EdgeBus.frozen = null
                 setTouchable(want && !l && shot != null)
@@ -138,6 +142,7 @@ class EdgeController(
         view?.visibility = View.GONE
         setTouchable(false)
         showing = false
+        edgeMode = false
         shot = null; soft = null; picture = null
         looking?.cancel()
         EdgeBus.frozen = null
