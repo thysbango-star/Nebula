@@ -90,6 +90,21 @@ internal object EdgeMotion {
     const val WORD = 80
     fun <T> liquid() = spring<T>(dampingRatio = 1f, stiffness = 520f)
     fun <T> button() = spring<T>(dampingRatio = 0.62f, stiffness = 520f)
+    /**
+     * Fluid motion pass (Dec 2026). Shapes that grow out of the edge overshoot a little and settle, like liquid,
+     * instead of stopping dead. Anything that returns to zero stays critically damped, so it never dips below
+     * the edge or fades past invisible.
+     */
+    fun liquidTo(target: Float) = if (target <= 0.5f) spring<Float>(dampingRatio = 1f, stiffness = 560f)
+        else spring<Float>(dampingRatio = 0.74f, stiffness = 420f)
+    /** The screen takes a breath when Nebula is called: it shrinks a touch past 94 % and settles. */
+    fun squish() = spring<Float>(dampingRatio = 0.72f, stiffness = 360f)
+    /** Letting go: quick and clean, no undershoot. */
+    fun release() = spring<Float>(dampingRatio = 1f, stiffness = 520f)
+    /** The orb pops into being, then settles. */
+    fun pop() = spring<Float>(dampingRatio = 0.6f, stiffness = 520f)
+    fun grow() = spring<Float>(dampingRatio = 0.8f, stiffness = 620f)
+    fun glide() = spring<Float>(dampingRatio = 0.76f, stiffness = 420f)
 }
 
 /**
@@ -155,14 +170,14 @@ fun NebulaEdge(
                 val clock = launch { while (true) withFrameNanos { t = (it - start) / 1e9f; nowMs = it / 1_000_000 } }
                 // Close in order: the shapes flow back into the edge first, then the screen grows back.
                 withTimeoutOrNull(520) { snapshotFlow { panelD.value < dp(2f) && bandD.value < dp(2f) && sideD.value < dp(2f) }.first { it } }
-                launch { shrink.animateTo(0f, tween(EdgeMotion.SHRINK, easing = EdgeMotion.quickOut)) }
+                launch { shrink.animateTo(0f, EdgeMotion.release()) }
                 open.animateTo(0f, tween(EdgeMotion.SHRINK, easing = EdgeMotion.quickOut))
                 clock.cancel()
             }
             onHidden()
         }
     }
-    LaunchedEffect(want, frozen) { if (want) shrink.animateTo(if (frozen) 1f else 0f, tween(EdgeMotion.SHRINK, easing = EdgeMotion.quickOut)) }
+    LaunchedEffect(want, frozen) { if (want) shrink.animateTo(if (frozen) 1f else 0f, if (frozen) EdgeMotion.squish() else EdgeMotion.release()) }
 
     // ---- type
     val measurer = rememberTextMeasurer(cacheSize = 24)
@@ -206,6 +221,7 @@ fun NebulaEdge(
     }
 
     val smooth = remember { floatArrayOf(0f) }
+    val flow = remember { floatArrayOf(0f, 0f) }
 
     val top = remember { ShapeBuilder() }
     val side = remember { ShapeBuilder() }
@@ -252,10 +268,10 @@ fun NebulaEdge(
         val targetDepth = if (!voiceOn) 0f else if (hasText) headDepth + dp(6f) + bodyLayout!!.size.height + dp(18f) + chipsH else headDepth + dp(6f)
         val targetCorner = if (hasText) dp(34f) else dp(23f)
         LaunchedEffect(targetAlong, targetDepth, targetCorner) {
-            launch { panelW.animateTo(targetAlong, EdgeMotion.liquid()) }
-            launch { panelD.animateTo(targetDepth, EdgeMotion.liquid()) }
-            launch { bandD.animateTo(if (hasText) targetDepth else 0f, EdgeMotion.liquid()) }
-            launch { panelR.animateTo(targetCorner, EdgeMotion.liquid()) }
+            launch { panelW.animateTo(targetAlong, EdgeMotion.liquidTo(targetAlong)) }
+            launch { panelD.animateTo(targetDepth, EdgeMotion.liquidTo(targetDepth)) }
+            launch { val bd = if (hasText) targetDepth else 0f; bandD.animateTo(bd, EdgeMotion.liquidTo(bd)) }
+            launch { panelR.animateTo(targetCorner, EdgeMotion.liquidTo(targetCorner)) }
         }
 
         // ---- DCAF targets
@@ -271,13 +287,13 @@ fun NebulaEdge(
             else found.bounds.center.y.coerceIn(c.top + dp(130f), c.bottom - dp(130f))
         LaunchedEffect(sAlongT, sDepthT, sAnchorT, sCornerT) {
             if (sideAnchor.value == 0f) sideAnchor.snapTo(sAnchorT)
-            launch { sideA.animateTo(sAlongT, if (sideOpen) tween(EdgeMotion.GROW, easing = EdgeMotion.quickOut) else EdgeMotion.liquid()) }
-            launch { sideD.animateTo(sDepthT, if (sideOpen) tween(EdgeMotion.GROW, easing = EdgeMotion.quickOut) else EdgeMotion.liquid()) }
-            launch { sideR.animateTo(sCornerT, EdgeMotion.liquid()) }
-            launch { sideF.animateTo(sFilletT, EdgeMotion.liquid()) }
-            launch { sideAnchor.animateTo(sAnchorT, EdgeMotion.liquid()) }
+            launch { sideA.animateTo(sAlongT, if (sideOpen) EdgeMotion.grow() else EdgeMotion.liquidTo(sAlongT)) }
+            launch { sideD.animateTo(sDepthT, if (sideOpen) EdgeMotion.grow() else EdgeMotion.liquidTo(sDepthT)) }
+            launch { sideR.animateTo(sCornerT, EdgeMotion.liquidTo(sCornerT)) }
+            launch { sideF.animateTo(sFilletT, EdgeMotion.liquidTo(sFilletT)) }
+            launch { sideAnchor.animateTo(sAnchorT, EdgeMotion.glide()) }
         }
-        LaunchedEffect(sideOpen) { morph.animateTo(if (sideOpen) 1f else 0f, tween(if (sideOpen) 350 else 200, easing = EdgeMotion.quickOut)) }
+        LaunchedEffect(sideOpen) { morph.animateTo(if (sideOpen) 1f else 0f, if (sideOpen) spring(dampingRatio = 0.86f, stiffness = 420f) else EdgeMotion.release()) }
         LaunchedEffect(found != null) { lensA.animateTo(if (found != null) 1f else 0f, tween(EdgeMotion.ORB)) }
 
         // ---- orb targets
@@ -301,13 +317,13 @@ fun NebulaEdge(
             else -> null
         }
         val orbSize = when { circling != null -> dp(34f); found != null -> dp(28f); voiceOn -> dp(28f); else -> 0f }
-        LaunchedEffect(orbSize) { orbS.animateTo(orbSize, tween(EdgeMotion.ORB, easing = EdgeMotion.quickOut)) }
+        LaunchedEffect(orbSize) { orbS.animateTo(orbSize, if (orbSize > 0f) EdgeMotion.pop() else EdgeMotion.release()) }
         LaunchedEffect(dcafOrb?.x, dcafOrb?.y) {
             val tg = dcafOrb ?: return@LaunchedEffect
             if (orbX.value.isNaN() || circling != null && circling.points.size <= 2) { orbX.snapTo(if (orbX.value.isNaN()) tg.x else orbX.value); orbY.snapTo(if (orbY.value.isNaN()) tg.y else orbY.value) }
             val follow = circling != null
-            launch { orbX.animateTo(tg.x, if (follow) spring(1f, Spring.StiffnessHigh) else EdgeMotion.liquid()) }
-            launch { orbY.animateTo(tg.y, if (follow) spring(1f, Spring.StiffnessHigh) else EdgeMotion.liquid()) }
+            launch { orbX.animateTo(tg.x, if (follow) spring(1f, Spring.StiffnessHigh) else EdgeMotion.glide()) }
+            launch { orbY.animateTo(tg.y, if (follow) spring(1f, Spring.StiffnessHigh) else EdgeMotion.glide()) }
         }
         LaunchedEffect(dcafOrb == null) { if (dcafOrb == null) { orbX.snapTo(voiceOrb.x); orbY.snapTo(voiceOrb.y) } }
 
@@ -397,7 +413,11 @@ fun NebulaEdge(
             }
             smooth[0] += (target - smooth[0]) * 0.18f
             val smoothLevel = smooth[0]
-            if (voiceOn && shrink.value > 0.01f) edgeLight(c, cr, smoothLevel, (t * if (phase == VoiceState.Phase.THINKING) 140f else 46f) % 360f, a * shrink.value)
+            // The light flows faster when you speak louder and drifts on layered waves, so it never loops visibly.
+            val dt = (t - flow[1]).coerceIn(0f, 0.05f); flow[1] = t
+            val baseSpeed = if (phase == VoiceState.Phase.THINKING) 150f else 38f
+            flow[0] = (flow[0] + dt * baseSpeed * (0.6f + 1.3f * smoothLevel) + dt * 22f * sin(t * 0.83f)) % 360f
+            if (voiceOn && shrink.value > 0.01f) edgeLight(c, cr, smoothLevel, flow[0], (a * shrink.value).coerceIn(0f, 1f))
 
             // 3. DCAF: the trail while circling, then the glass lens round what you circled.
             if (circling != null && circling.points.size > 1) {
@@ -465,7 +485,7 @@ fun NebulaEdge(
             // 6. DCAF guess beside the bump, then the answer card inside the panel.
             if (found != null) {
                 val sb = sideShape.body(c)
-                val m = morph.value
+                val m = morph.value.coerceIn(0f, 1f)
                 if (guessLayout != null && m < 0.99f) {
                     val gh = dp(44f); val gw = guessLayout.size.width + dp(36f)
                     val gx = if (dSide == Side.RIGHT) sb.left - dp(12f) - gw else sb.right + dp(12f)
@@ -529,12 +549,14 @@ fun NebulaEdge(
             val orbAt = if (dcafOrb == null) voiceOrb else Offset(orbX.value, orbY.value)
             if (!orbAt.x.isNaN() && orbS.value > 0.5f) {
                 val s = orbS.value
-                val oa = a * (1f - morph.value)
+                val oa = a * (1f - morph.value.coerceIn(0f, 1f))
                 val thinking = voiceOn && phase == VoiceState.Phase.THINKING && circling == null && found == null
                 val talk = if (voiceOn && listening && circling == null && found == null) smoothLevel else 0f
-                val breathe = if (thinking) 0.5f + 0.5f * sin(t * 6f) else 0f
-                val w = s * (1f + 0.22f * talk) * (1f + 0.30f * breathe)
-                val h = s * (1f + 0.22f * talk) * (1f - 0.18f * breathe)
+                // Breathing on two layered waves (not one sine), and a soft liquid jiggle that follows your voice.
+                val breathe = if (thinking) (0.5f + 0.32f * sin(t * 5.2f) + 0.18f * sin(t * 8.3f + 1f)).coerceIn(0f, 1f) else 0f
+                val jiggle = 0.05f * talk * sin(t * 9.1f)
+                val w = s * (1f + 0.22f * talk + jiggle) * (1f + 0.30f * breathe)
+                val h = s * (1f + 0.22f * talk - jiggle) * (1f - 0.18f * breathe)
                 val band = if (thinking) lerpF(s * 0.25f, min(w, h) / 2f, 0.4f + 0.4f * breathe) else s * 0.25f * (1f + 0.3f * talk)
                 // Live progress round the orb while a task runs (an honest number, as the label says).
                 if (thinking && task != null) {

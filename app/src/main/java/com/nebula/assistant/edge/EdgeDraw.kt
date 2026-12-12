@@ -170,7 +170,8 @@ internal fun DrawScope.glassOrb(
         if (!solid) addRoundRect(RoundRect(inner, CornerRadius(innerR)))
     }
     // Iridescent body: the colours drift slowly round the ring.
-    val a = t * 0.6f
+    // The colours drift round the ring on layered waves rather than at one steady speed.
+    val a = t * 0.6f + 0.45f * sin(t * 0.83f) + 0.25f * sin(t * 1.7f + 2f)
     val dx = cos(a) * w * 0.6f; val dy = sin(a) * h * 0.6f
     val body = if (tint != null) Brush.linearGradient(listOf(tint.copy(alpha = 0.9f), tint), centre - Offset(dx, dy), centre + Offset(dx, dy))
     else Brush.linearGradient(listOf(EdgeEmber, EdgePeach, EdgeViolet), centre - Offset(dx, dy), centre + Offset(dx, dy))
