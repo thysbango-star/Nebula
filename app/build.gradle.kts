@@ -68,6 +68,8 @@ android {
             all {
                 it.maxHeapSize = "4g"
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                // Robolectric fetches its Android jar at run time; use Google's Maven Central mirror (Central rate-limits CI).
+                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
                 it.systemProperty("nebula.film", if (project.hasProperty("film")) "1" else "0")
                 it.systemProperty("nebula.filmDir", rootProject.layout.buildDirectory.dir("notch-film").get().asFile.absolutePath)
                 it.systemProperty("nebula.ffmpeg", (project.findProperty("ffmpeg") ?: "").toString())
