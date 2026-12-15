@@ -102,7 +102,7 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
             BackupKeys(prefs)
         }
 
-        RovianGroup(prefs)
+        IntelligenceGroup(prefs)
 
         Group("Hey Nebula") {
             Toggle("Listen for the wake word", "Fully offline. Nothing leaves your phone until Nebula wakes.", wake) { wake = it; a.setWake(it) }
@@ -866,7 +866,7 @@ private fun sliderColors() = SliderDefaults.colors(thumbColor = Color.White, act
 
 /** Rovian Intelligence 26.4: the other providers, how Nebula picks models, and the Live voice. */
 @Composable
-private fun RovianGroup(prefs: NebulaPrefs) {
+private fun IntelligenceGroup(prefs: NebulaPrefs) {
     val p = Pal
     var gem by remember { mutableStateOf("") }
     var oai by remember { mutableStateOf("") }
