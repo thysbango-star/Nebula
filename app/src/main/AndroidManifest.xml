@@ -3,6 +3,8 @@
 
     <!-- Talking to the AI brain (Groq) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Rovian Intelligence: calendar (asked only when you connect it), and re-planning reminders after a restart -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -164,6 +166,17 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
+
+        <!-- Nebula Live: screen sharing asks Android first; the service keeps the mic and shared screen going -->
+        <activity
+            android:name=".live.LiveScreenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".live.LiveService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaProjection" />
 
         <!-- Mood PLAY sound on the TV: an invisible screen that only asks Android's permission, and the streamer -->
         <activity

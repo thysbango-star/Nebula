@@ -55,6 +55,30 @@ class NebulaPrefs(context: Context) {
         get() = sp.getString(KEY_NO_SEARCH, "").orEmpty()
         set(v) = sp.edit().putString(KEY_NO_SEARCH, v).apply()
 
+    // ---------------------------------------------------------------- Nebula 3.6 · Rovian Intelligence 26.4
+    var geminiKey: String
+        get() = sp.getString("gemini_key", "").orEmpty()
+        set(v) = sp.edit().putString("gemini_key", cleanKey(v)).apply()
+    var openaiKey: String
+        get() = sp.getString("openai_key", "").orEmpty()
+        set(v) = sp.edit().putString("openai_key", cleanKey(v)).apply()
+    /** auto · fast · reasoning */
+    var intelMode: String
+        get() = sp.getString("intel_mode", "auto").orEmpty().ifBlank { "auto" }
+        set(v) = sp.edit().putString("intel_mode", v).apply()
+    var liveVoice: String
+        get() = sp.getString("live_voice", "Charon").orEmpty().ifBlank { "Charon" }
+        set(v) = sp.edit().putString("live_voice", v).apply()
+    var liveModel: String
+        get() = sp.getString("live_model", "gemini-3.8-live").orEmpty().ifBlank { "gemini-3.8-live" }
+        set(v) = sp.edit().putString("live_model", v.trim()).apply()
+    var memoryOn: Boolean
+        get() = sp.getBoolean("memory_on", false)
+        set(v) = sp.edit().putBoolean("memory_on", v).apply()
+    var introSeen: Boolean
+        get() = sp.getBoolean("intro_36", false)
+        set(v) = sp.edit().putBoolean("intro_36", v).apply()
+
     private fun bool(k: String, d: Boolean) = sp.getBoolean(k, d)
     private fun setBool(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
 

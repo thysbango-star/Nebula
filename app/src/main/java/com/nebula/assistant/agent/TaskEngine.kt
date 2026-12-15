@@ -46,6 +46,7 @@ class TaskEngine private constructor(private val context: Context) {
     private val local = LocalBrain(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val pausedDir = File(context.filesDir, "nebula/paused").apply { mkdirs() }
+    init { com.nebula.assistant.rovian.Memory.init(context) }
 
     /** Live status line per conversation ("Thinking…", "Reading the screen…"). Empty = idle. */
     private val _activity = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -85,9 +86,9 @@ class TaskEngine private constructor(private val context: Context) {
     // ================================================================ public API
 
     /** New request from the user. Returns when Nebula has answered or needs input. */
-    fun submit(conversationId: String, text: String): CompletableDeferred<Result> {
+    fun submit(conversationId: String, text: String, fileIds: List<String> = emptyList()): CompletableDeferred<Result> {
         val done = CompletableDeferred<Result>()
-        Store.addMessage(conversationId, ChatMessage(role = "user", text = text))
+        Store.addMessage(conversationId, ChatMessage(role = "user", text = text, fileIds = fileIds))
         // If a task in this chat is waiting for an answer, treat typed/spoken text as that answer.
         val waiting = Store.tasks.value.firstOrNull { it.conversationId == conversationId && it.status == TaskStatus.REQUIRES_INPUT }
         if (waiting != null && waiting.input != null) {
@@ -126,6 +127,8 @@ class TaskEngine private constructor(private val context: Context) {
 
     fun stop(conversationId: String) {
         jobs[conversationId]?.cancel()
+        com.nebula.assistant.rovian.Coin.draft(conversationId, null)
+        com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.INTERRUPTED)
         Store.tasks.value.filter { it.conversationId == conversationId && it.status == TaskStatus.IN_PROGRESS }.forEach {
             Store.updateTask(it.id) { t -> t.copy(status = TaskStatus.CANCELLED, summary = "Stopped by you.") }
         }
@@ -187,14 +190,25 @@ class TaskEngine private constructor(private val context: Context) {
         while (run.turns < MAX_TURNS) {
             run.turns++
             setActivity(run.conversationId, if (run.turns == 1) "Thinking…" else "Working on it…")
+            com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.THINKING)
             compact(run.messages)
-            val reply = groq.chat(run.messages, ToolDefs.all, effort = "medium")
-            run.sources += reply.sources.filter { s -> run.sources.none { it.url == s.url } }
-            val msg = reply.message
+            val lastUser = Store.conversation(run.conversationId)?.messages?.lastOrNull { it.role == "user" }
+            val hasImage = run.turns == 1 && lastUser?.fileIds?.any { Store.file(it)?.mime?.startsWith("image/") == true } == true
+            val cat = com.nebula.assistant.rovian.Router.route(lastUser?.text.orEmpty(), hasImage, prefs)
+            val out = com.nebula.assistant.rovian.Stream.routed(cat, prefs, run.messages, ToolDefs.all,
+                onModel = { m -> com.nebula.assistant.rovian.Coin.setModel("${m.provider.label} · ${com.nebula.assistant.rovian.Router.describe(cat)}") },
+                onText = { t ->
+                    com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.RESPONDING)
+                    com.nebula.assistant.rovian.Coin.draft(run.conversationId, t.replace(Regex("【[^】]*】"), ""))
+                    setActivity(run.conversationId, null)
+                })
+            com.nebula.assistant.rovian.Coin.draft(run.conversationId, null)
+            val msg = out.message
             val calls = msg.optJSONArray("tool_calls")
             if (calls == null || calls.length() == 0) {
-                return finalize(run, null, clean(msg.optString("content")))
+                return finalize(run, null, msg.optString("content").replace(Regex("【[^】]*】"), "").trim())
             }
+            com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.TOOL_EXECUTION)
             run.messages.put(JSONObject().put("role", "assistant").put("content", msg.optString("content").ifBlank { "" })
                 .put("tool_calls", calls))
             for (i in 0 until calls.length()) {
@@ -312,7 +326,8 @@ class TaskEngine private constructor(private val context: Context) {
         val reply = (finish?.second?.takeIf { it.isNotBlank() } ?: text).orEmpty().ifBlank { "Done." }
         if (id == null) {
             Store.addMessage(run.conversationId, ChatMessage(role = "assistant", text = reply, sources = run.sources.toList(), fileIds = run.fileIds.toList()))
-            return Result(reply, null, null, false)
+            com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.WAITING)
+            return Result(clean(reply), null, null, false)
         }
         val task = Store.task(id)!!
         val actions = task.steps.filter { it.status != StepStatus.WAITING && it.status != StepStatus.SKIPPED && it.label != "Read the screen" }
@@ -349,18 +364,27 @@ class TaskEngine private constructor(private val context: Context) {
             TaskStatus.FAILED -> NebulaSound.FAILURE
             else -> NebulaSound.SOFT
         })
-        return Result(summary, id, status, status == TaskStatus.REQUIRES_INPUT)
+        com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.WAITING)
+        return Result(clean(summary), id, status, status == TaskStatus.REQUIRES_INPUT)
     }
 
     private fun fail(conversationId: String, taskId: String?, e: Exception): Result {
-        if (e is kotlinx.coroutines.CancellationException) throw e
+        if (e is kotlinx.coroutines.CancellationException) { com.nebula.assistant.rovian.Coin.draft(conversationId, null); throw e }
         setActivity(conversationId, null)
-        val spoken = (e as? GroqClient.Spoken)?.spoken ?: "Something went wrong: ${e.message}"
+        com.nebula.assistant.rovian.Coin.draft(conversationId, null)
+        com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.WAITING)
+        val spoken = (e as? GroqClient.Spoken)?.spoken ?: (e as? com.nebula.assistant.rovian.Stream.Failed)?.let { friendly(it) } ?: "Something went wrong: ${e.message}"
         val tid = taskId ?: Store.tasks.value.firstOrNull { it.conversationId == conversationId && it.status == TaskStatus.IN_PROGRESS }?.id
         tid?.let { Store.updateTask(it) { t -> t.copy(status = TaskStatus.FAILED, summary = spoken, input = null) } }
         Store.addMessage(conversationId, ChatMessage(role = "error", text = spoken, taskId = tid))
         Sounds.play(context, NebulaSound.FAILURE)
         return Result(spoken, tid, if (tid != null) TaskStatus.FAILED else null, false)
+    }
+
+    private fun friendly(e: com.nebula.assistant.rovian.Stream.Failed) = when (e.code) {
+        401, 403 -> "That AI key didn't work (${e.message?.take(120)}). Check your keys in Settings › Rovian Intelligence."
+        429 -> "The AI is busy right now (rate limit). Try again in a minute, or add another provider's key in Settings."
+        else -> "The AI couldn't answer: ${e.message?.take(160)}"
     }
 
     private fun setActivity(conversationId: String, text: String?) {
@@ -424,9 +448,37 @@ class TaskEngine private constructor(private val context: Context) {
     private fun buildMessages(conversationId: String): JSONArray {
         val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt()))
         val history = Store.conversation(conversationId)?.messages.orEmpty().filter { it.role == "user" || it.role == "assistant" }.takeLast(14)
-        history.forEach { m -> msgs.put(JSONObject().put("role", m.role).put("content", m.text.take(1500) +
-            if (m.fileIds.isNotEmpty()) "\n[files: ${m.fileIds.joinToString { id -> Store.file(id)?.let { "${it.fileName} id=${it.id}" } ?: id }}]" else "")) }
+        val lastUserId = history.lastOrNull { it.role == "user" }?.id
+        history.forEach { m ->
+            val text = m.text.take(4000) + if (m.fileIds.isNotEmpty()) "\n[files: ${m.fileIds.joinToString { id -> Store.file(id)?.let { "${it.fileName} id=${it.id}" } ?: id }}]" else ""
+            val images = if (m.id == lastUserId) m.fileIds.mapNotNull { Store.file(it) }.filter { it.mime.startsWith("image/") && File(it.path).exists() } else emptyList()
+            if (images.isEmpty()) msgs.put(JSONObject().put("role", m.role).put("content", text))
+            else {
+                val parts = JSONArray().put(JSONObject().put("type", "text").put("text", text.ifBlank { "What's in this picture?" }))
+                images.take(3).forEach { f -> parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject()
+                    .put("url", "data:${f.mime};base64," + android.util.Base64.encodeToString(shrink(File(f.path)), android.util.Base64.NO_WRAP)))) }
+                msgs.put(JSONObject().put("role", "user").put("content", parts))
+            }
+        }
         return msgs
+    }
+
+    /** Images go to the model at most 1280 px on the long side (smaller, faster, cheaper). */
+    private fun shrink(f: File): ByteArray = runCatching {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(f.path, o)
+        var sample = 1; while (maxOf(o.outWidth, o.outHeight) / sample > 1280) sample *= 2
+        val bmp = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+        java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+    }.getOrElse { f.readBytes() }
+
+    private fun memoryBlock(): String {
+        if (!prefs.memoryOn) return "Memory is OFF: don't use remember; if asked to remember something, say they can switch Memory on in Settings."
+        val q = Store.conversations.value.firstOrNull()?.messages?.lastOrNull { it.role == "user" }?.text.orEmpty()
+        val mem = com.nebula.assistant.rovian.Memory.relevant(q)
+        return "Memory is ON. Use remember for lasting facts/preferences the user shares or asks you to keep (not every detail). " +
+            "Use forget when asked. Current instructions always beat old memories.\n" +
+            if (mem.isEmpty()) "Saved memories: none yet." else "Saved memories:\n" + mem.joinToString("\n") { "- ${it.text}" }
     }
 
     private fun systemPrompt(): String {
@@ -434,7 +486,7 @@ class TaskEngine private constructor(private val context: Context) {
         val files = Store.files.value.take(12).joinToString("\n") { "- ${it.fileName} (id=${it.id}, ${it.ext})" }.ifBlank { "none yet" }
         val screen = if (NebulaAccessibility.instance != null) "ON" else "OFF (screen tools will fail; tell the user to enable it)"
         return """
-You are Nebula, a voice-first assistant that DOES things on the user's Samsung Android phone using tools.
+You are Nebula, Rovian's AI assistant (Nebula 3.6, powered by Rovian Intelligence 26.4). You talk naturally and DO things on the user's Android phone using tools.
 Now: $now (${TimeZone.getDefault().id}). Screen control: $screen.${if (com.nebula.assistant.game.R3cket.inGame.value) "\nR3cket game mode: the user is playing ${com.nebula.assistant.game.R3cket.gameName.value}. Keep replies to one short sentence, don't open other apps unless asked, and use autoclicker for repeated tapping." else ""}
 ${prefs.userName.takeIf { it.isNotBlank() }?.let { "The user's name is $it — use it naturally now and then, never every message.\n" } ?: ""}Recent files Nebula made:
 $files
@@ -458,6 +510,10 @@ How to work:
 - Missing essential details (who, which, when)? ask_user with short tappable options. Don't ask about things you can reasonably decide.
 - Tool results say "verified". Never claim something happened unless a tool verified it. If unverified, check (read_screen) or say so.
 - Always end a task with finish_task(outcome, summary). Summaries are read aloud: 1-2 short plain sentences, no markdown, no URLs.
+- Images: create_image makes or edits pictures (Nebula Create). "Change it / make it brighter" after an image = create_image with edit_last=true.
+- If the user attached a photo, it is included in their message: look at it and answer about it.
+${memoryBlock()}
+${com.nebula.assistant.rovian.Coin.STYLE}
 """.trim()
     }
 

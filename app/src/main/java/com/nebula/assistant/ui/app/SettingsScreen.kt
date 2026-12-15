@@ -83,7 +83,7 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
             Icon(Icons.Rounded.Close, "Close", tint = p.dim, modifier = Modifier.size(42.dp).clip(CircleShape).background(p.surface).pressable(a.close).padding(10.dp))
         }
 
-        Group("AI brain", if (hasKey) "Connected" else "Not set up", if (hasKey) p.ok else p.warn) {
+        Group("Groq · fast brain", if (hasKey) "Connected" else "Not set up", if (hasKey) p.ok else p.warn) {
             Text("Nebula thinks with Groq's free AI. Paste your key from console.groq.com (starts with gsk_).", style = MaterialTheme.typography.bodySmall, color = p.dim)
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
@@ -101,6 +101,8 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
             keyStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 10.dp)) }
             BackupKeys(prefs)
         }
+
+        RovianGroup(prefs)
 
         Group("Hey Nebula") {
             Toggle("Listen for the wake word", "Fully offline. Nothing leaves your phone until Nebula wakes.", wake) { wake = it; a.setWake(it) }
@@ -860,3 +862,58 @@ fun Btn(label: String, primary: Boolean = false, onClick: () -> Unit) {
 
 @Composable
 private fun sliderColors() = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Pal.flame, inactiveTrackColor = Pal.surface2)
+
+
+/** Rovian Intelligence 26.4: the other providers, how Nebula picks models, and the Live voice. */
+@Composable
+private fun RovianGroup(prefs: NebulaPrefs) {
+    val p = Pal
+    var gem by remember { mutableStateOf("") }
+    var oai by remember { mutableStateOf("") }
+    var hasGem by remember { mutableStateOf(prefs.geminiKey.isNotBlank()) }
+    var hasOai by remember { mutableStateOf(prefs.openaiKey.isNotBlank()) }
+    var mode by remember { mutableStateOf(prefs.intelMode) }
+    var voice by remember { mutableStateOf(prefs.liveVoice) }
+    var liveModel by remember { mutableStateOf(prefs.liveModel) }
+    Group("Rovian Intelligence 26.4", listOfNotNull("Groq".takeIf { prefs.groqKey.isNotBlank() }, "Gemini".takeIf { hasGem }, "OpenAI".takeIf { hasOai }).joinToString(" · ").ifBlank { "No keys" }, p.dim) {
+        Text("Nebula routes each request to the best model you have a key for: fast chat on Groq, reasoning and vision on Gemini or OpenAI, Live and images on Gemini.",
+            style = MaterialTheme.typography.bodySmall, color = p.dim)
+        KeyField("Gemini API key", "From aistudio.google.com · powers Live, images and vision", hasGem, gem, { gem = it }) { prefs.geminiKey = gem; gem = ""; hasGem = prefs.geminiKey.isNotBlank() }
+        KeyField("OpenAI API key", "From platform.openai.com · reasoning and images", hasOai, oai, { oai = it }) { prefs.openaiKey = oai; oai = ""; hasOai = prefs.openaiKey.isNotBlank() }
+        Text("Model choice", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("auto" to "Auto", "fast" to "Fast", "reasoning" to "Think").forEach { (k, l) -> Chip(l, selected = mode == k) { mode = k; prefs.intelMode = k } }
+        }
+        Text("Live voice", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Charon", "Puck", "Kore", "Aoede", "Fenrir", "Leda", "Orus", "Zephyr").forEach { v -> Chip(v, selected = voice == v) { voice = v; prefs.liveVoice = v } }
+        }
+        Text("Live model", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+            BasicTextField(liveModel, { liveModel = it.trim(); prefs.liveModel = liveModel }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
+        }
+        Text("Gemini Live model ID. Change it if Google renames it.", style = MaterialTheme.typography.bodySmall, color = p.faint, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+@Composable
+private fun KeyField(title: String, sub: String, has: Boolean, value: String, onChange: (String) -> Unit, onSave: () -> Unit) {
+    val p = Pal
+    Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = p.dim)
+        }
+        Text(if (has) "Added" else "Not added", style = MaterialTheme.typography.labelMedium, color = if (has) p.ok else p.faint)
+    }
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+            if (value.isEmpty()) Text(if (has) "Replace key…" else "Paste key", color = p.faint, style = MaterialTheme.typography.bodyMedium)
+            BasicTextField(value, { onChange(it.trim()) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.size(8.dp))
+        Btn("Save", primary = true) { if (value.length >= 20) onSave() }
+    }
+}

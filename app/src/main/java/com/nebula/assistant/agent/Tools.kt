@@ -43,7 +43,7 @@ object ToolDefs {
 
     /** Tools that change something (or read the screen): using one turns the request into a tracked task. */
     val ACTION = setOf("plan", "read_screen", "collect_list", "look", "play_music", "tap", "type_text", "scroll", "navigate", "open_app", "open_url", "send_sms",
-        "send_whatsapp", "call", "set_timer", "set_alarm", "flashlight", "create_document", "update_document", "ask_user", "autoclicker")
+        "send_whatsapp", "call", "set_timer", "set_alarm", "flashlight", "create_document", "update_document", "ask_user", "autoclicker", "create_image")
 
     val all: JSONArray = JSONArray().apply {
         put(fn("plan", "Show the user your step-by-step plan for a multi-step task. Call first for tasks with 2+ steps.",
@@ -97,6 +97,13 @@ object ToolDefs {
         put(fn("finish_task", "End the task and report the real result. Only say 'completed' if your tools confirmed success.",
             JSONObject().put("outcome", s("completed|failed|cancelled")).put("summary", s("What actually happened, in one or two sentences (read aloud)"))
                 .put("details", s("Optional full result shown in the chat, not read aloud: e.g. the complete list of songs, one per line")), listOf("outcome", "summary")))
+        put(fn("create_image", "Nebula Create: generate a new image, or edit the latest image (edit_last=true, e.g. 'make the sky orange'). " +
+            "Write a rich, specific visual prompt (subject, setting, style, lighting, composition).",
+            JSONObject().put("prompt", s("The full image prompt, or the edit instruction")).put("edit_last", b("Edit the most recent image instead of starting fresh")), listOf("prompt")))
+        put(fn("remember", "Save a short fact or preference the user wants Nebula to remember (only when Memory is on and it's clearly useful later).",
+            JSONObject().put("fact", s("One short fact, e.g. 'Prefers metric units'")), listOf("fact")))
+        put(fn("forget", "Delete saved memories that contain these words, when the user asks Nebula to forget something.",
+            JSONObject().put("about", s("Words that identify the memory")), listOf("about")))
     }
 }
 
@@ -132,6 +139,20 @@ class ToolExecutor(private val context: Context, private val prefs: NebulaPrefs,
     }
 
     private suspend fun exec(name: String, a: JSONObject, callId: String, taskId: String?): ToolOutcome { return when (name) {
+        "create_image" -> {
+            val src = if (a.optBoolean("edit_last")) com.nebula.assistant.rovian.Create.lastImage() else null
+            val c = com.nebula.assistant.rovian.Create.image(context, prefs, a.optString("prompt"), src, taskId)
+            ToolOutcome(result(true, true, "Image created and shown to the user: ${c.file.fileName} (model ${c.model}). ${c.note}".trim()),
+                step(if (src != null) "Edited the image" else "Created an image", true, true, c.model), fileIds = listOf(c.file.id))
+        }
+        "remember" -> {
+            if (!prefs.memoryOn) ToolOutcome(result(false, false, "Memory is off. Tell the user they can switch it on in Settings › Memory."))
+            else { val m = com.nebula.assistant.rovian.Memory.add(a.optString("fact")); ToolOutcome(result(m != null, m != null, if (m != null) "Saved to memory: ${m.text}" else "Nothing to save.")) }
+        }
+        "forget" -> {
+            val n = com.nebula.assistant.rovian.Memory.forget(a.optString("about"))
+            ToolOutcome(result(true, true, if (n > 0) "Forgot $n memory item(s)." else "No saved memory matched."))
+        }
         "plan" -> {
             val steps = (0 until (a.optJSONArray("steps")?.length() ?: 0)).map { a.getJSONArray("steps").optString(it) }.filter { it.isNotBlank() }
             ToolOutcome(result(true, true, "Plan shown to the user."), plan = steps)

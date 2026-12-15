@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.nebula.assistant.R
 
-/** Nebula 2.0 colour tokens — warm soft grey + an ember gradient. */
+/** Nebula 3.6 colour tokens — matte graphite with a soft grey light, and a quiet Rovian violet accent. */
 @Immutable
 data class NebulaPalette(
     val dark: Boolean,
@@ -34,26 +34,29 @@ data class NebulaPalette(
     val faint: Color,
     val line: Color,
 ) {
-    val gold = Color(0xFFFFC23D)
-    val ember = Color(0xFFF2A31B)
-    val flame = Color(0xFFE8531E)
-    val ruby = Color(0xFFC7301F)
-    val ok = Color(0xFF2FB36B)
+    val gold = Color(0xFFEDEAFF)
+    val ember = Color(0xFFB9AEFF)
+    val flame = Color(0xFF8E7BFF)
+    val ruby = Color(0xFF5B45E8)
+    val ok = Color(0xFF34C17B)
     val warn = Color(0xFFF2A31B)
     val bad = Color(0xFFE5484D)
     val violet = Color(0xFF9B6BFF)
     val pink = Color(0xFFEC5FA0)
     val orange = Color(0xFFF59E4B)
     val teal = Color(0xFF26A99A)
-    val blue = Color(0xFF4C8DF6)
+    val blue = Color(0xFF5B9BFF)
+    /** Matte glass: a translucent fill and a hairline edge that read on the grey light behind them. */
+    val glass: Color get() = if (dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
+    val glassEdge: Color get() = if (dark) Color(0x1AFFFFFF) else Color(0x14000000)
     val gradient: Brush get() = Brush.linearGradient(listOf(ember, flame, ruby))
     val gradientSoft: Brush get() = Brush.linearGradient(listOf(gold.copy(alpha = 0.9f), flame.copy(alpha = 0.9f)))
 }
 
-val LightPalette = NebulaPalette(false, Color(0xFFE7E5E2), Color(0xFFF1EFEC), Color(0xFFDDDAD6), Color(0xFFFAF9F7),
-    Color(0xFF262422), Color(0xFF6F6A65), Color(0xFFA19B95), Color(0x14000000))
-val DarkPalette = NebulaPalette(true, Color(0xFF121110), Color(0xFF1C1A18), Color(0xFF282522), Color(0xFF221F1D),
-    Color(0xFFF3EFEA), Color(0xFFA8A19A), Color(0xFF6E6862), Color(0x17FFFFFF))
+val LightPalette = NebulaPalette(false, Color(0xFFEAEAED), Color(0xFFF6F6F7), Color(0xFFDEDEE2), Color(0xFFFFFFFF),
+    Color(0xFF121215), Color(0xFF5F5F67), Color(0xFF9B9BA3), Color(0x14000000))
+val DarkPalette = NebulaPalette(true, Color(0xFF0B0B0D), Color(0xFF1B1B1E), Color(0xFF2A2A2E), Color(0xFF151517),
+    Color(0xFFF4F4F6), Color(0xFFA3A3AB), Color(0xFF66666E), Color(0x17FFFFFF))
 
 val LocalPalette = staticCompositionLocalOf { LightPalette }
 
@@ -61,6 +64,8 @@ val LocalPalette = staticCompositionLocalOf { LightPalette }
 private fun vf(res: Int, w: Int) = Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 
 val Display = FontFamily(vf(R.font.space_grotesk, 400), vf(R.font.space_grotesk, 500), vf(R.font.space_grotesk, 600), vf(R.font.space_grotesk, 700))
+/** The italic serif used for accent words ("How *can* I help"), from the system's serif face. */
+val Accent = FontFamily.Serif
 val Body = FontFamily(vf(R.font.manrope, 400), vf(R.font.manrope, 500), vf(R.font.manrope, 600), vf(R.font.manrope, 700), vf(R.font.manrope, 800))
 
 private val Type = Typography(

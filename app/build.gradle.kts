@@ -15,7 +15,7 @@ android {
         // Cloud builds number themselves so each new APK installs over the last one.
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = build
-        versionName = "2.0.$build"
+        versionName = "3.6.$build"
 
         ndk {
             // Galaxy phones (arm64) + x86_64 for the Android Studio emulator.
@@ -97,6 +97,13 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Nebula Beam: QR codes for Beam Link
     implementation("com.google.zxing:core:3.5.3")
+    // Nebula 3.6: Live (WebSocket to Gemini Live) and Camera Live
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    val camerax = "1.4.1"
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
     implementation("androidx.media:media:1.7.0") // Mood PLAY: repeat / shuffle on any music app's session
 
     // Only for recording the notch film on CI (not in the app).

@@ -1,0 +1,297 @@
+package com.nebula.assistant.live
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.util.Base64
+import androidx.core.content.ContextCompat
+import com.nebula.assistant.data.ChatMessage
+import com.nebula.assistant.data.NebulaPrefs
+import com.nebula.assistant.data.Store
+import com.nebula.assistant.rovian.Coin
+import com.nebula.assistant.rovian.CoinState
+import com.nebula.assistant.rovian.Memory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.math.sqrt
+
+/**
+ * Nebula Live — a real-time voice (and camera / screen) conversation over the Gemini Live API.
+ *
+ *  - Audio in: 16 kHz mono PCM from the mic (echo cancelling on), streamed in 100 ms chunks.
+ *  - Audio out: 24 kHz mono PCM, played as it arrives.
+ *  - Interruption: Gemini's own voice detection hears you talk over it and sends "interrupted": Nebula flushes every
+ *    queued sound at once and listens.
+ *  - Video: one JPEG frame a second, only while the camera or screen sharing is switched on by the user.
+ *  - Connections last ~10 minutes: when Gemini says it's going away, Nebula reconnects with the session handle so the
+ *    conversation carries on.
+ */
+object Live {
+    enum class Phase { OFF, CONNECTING, LIVE, RECONNECTING, ERROR }
+    enum class Source { NONE, CAMERA, SCREEN }
+    data class Line(val who: String, val text: String)
+
+    private val _phase = MutableStateFlow(Phase.OFF); val phase: StateFlow<Phase> = _phase.asStateFlow()
+    private val _lines = MutableStateFlow<List<Line>>(emptyList()); val lines: StateFlow<List<Line>> = _lines.asStateFlow()
+    private val _level = MutableStateFlow(0f); val level: StateFlow<Float> = _level.asStateFlow()
+    private val _mic = MutableStateFlow(0f); val mic: StateFlow<Float> = _mic.asStateFlow()
+    private val _muted = MutableStateFlow(false); val muted: StateFlow<Boolean> = _muted.asStateFlow()
+    private val _source = MutableStateFlow(Source.NONE); val source: StateFlow<Source> = _source.asStateFlow()
+    private val _error = MutableStateFlow(""); val error: StateFlow<String> = _error.asStateFlow()
+    private val _framesSent = MutableStateFlow(0); val framesSent: StateFlow<Int> = _framesSent.asStateFlow()
+
+    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var ws: WebSocket? = null
+    private var ready = false
+    private var handle: String? = null
+    private var reconnects = 0
+    private var app: Context? = null
+    private var prefs: NebulaPrefs? = null
+    private var micJob: Job? = null
+    private var player: Thread? = null
+    private val audio = LinkedBlockingQueue<ByteArray>()
+    @Volatile private var track: AudioTrack? = null
+    @Volatile private var playing = false
+    private var conversationId: String? = null
+    private val turn = StringBuilder()
+    private val heard = StringBuilder()
+
+    fun available(prefs: NebulaPrefs) = prefs.geminiKey.isNotBlank()
+
+    fun start(ctx: Context, conversation: String?) {
+        if (_phase.value == Phase.LIVE || _phase.value == Phase.CONNECTING) return
+        app = ctx.applicationContext; prefs = NebulaPrefs(ctx)
+        conversationId = conversation
+        _lines.value = emptyList(); _error.value = ""; _framesSent.value = 0; handle = null; reconnects = 0
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        ContextCompat.startForegroundService(ctx, Intent(ctx, LiveService::class.java))
+        startPlayer()
+        connect(Phase.CONNECTING)
+    }
+
+    fun stop() {
+        if (_phase.value == Phase.OFF) return
+        _phase.value = Phase.OFF
+        ready = false
+        ws?.close(1000, "bye"); ws = null
+        micJob?.cancel(); micJob = null
+        playing = false; audio.clear(); player?.interrupt(); player = null
+        runCatching { track?.pause(); track?.flush(); track?.release() }; track = null
+        _source.value = Source.NONE; _level.value = 0f; _mic.value = 0f
+        app?.let { it.stopService(Intent(it, LiveService::class.java)) }
+        saveTranscript()
+        Coin.set(CoinState.SESSION_ENDED)
+        scope.coroutineContext[Job]?.cancel()
+    }
+
+    fun setMuted(m: Boolean) { _muted.value = m }
+    fun setSource(s: Source) { _source.value = s; if (s == Source.NONE) app?.let { LiveService.stopScreen(it) } }
+
+    /** A camera or screen frame (JPEG). Sent only while that source is on. */
+    fun sendFrame(jpeg: ByteArray, from: Source) {
+        if (!ready || _source.value != from) return
+        val msg = JSONObject().put("realtimeInput", JSONObject().put("video", JSONObject().put("mimeType", "image/jpeg").put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))))
+        if (ws?.send(msg.toString()) == true) _framesSent.value++
+    }
+
+    fun sendText(text: String) {
+        if (!ready || text.isBlank()) return
+        add("you", text)
+        ws?.send(JSONObject().put("clientContent", JSONObject().put("turns", JSONArray().put(JSONObject().put("role", "user")
+            .put("parts", JSONArray().put(JSONObject().put("text", text))))).put("turnComplete", true)).toString())
+    }
+
+    // ------------------------------------------------------------------ connection
+
+    private fun connect(phase: Phase) {
+        val p = prefs ?: return
+        _phase.value = phase
+        val req = Request.Builder().url("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${p.geminiKey}").build()
+        ws = http.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(setup(p).toString()) }
+            override fun onMessage(webSocket: WebSocket, text: String) { handle(webSocket, text) }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) { handle(webSocket, bytes.utf8()) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { if (webSocket === ws) dropped("Closed: $reason ($code)") }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (webSocket !== ws) return
+                val body = runCatching { response?.body?.string() }.getOrNull().orEmpty()
+                dropped(body.ifBlank { t.message ?: "connection lost" })
+            }
+        })
+    }
+
+    private fun setup(p: NebulaPrefs): JSONObject {
+        val name = p.userName.takeIf { it.isNotBlank() }
+        val mem = if (p.memoryOn) Memory.items.value.take(8).joinToString("\n") { "- ${it.text}" } else ""
+        val sys = """You are Nebula, Rovian's assistant, in a live voice conversation (Nebula Live, Rovian Intelligence 26.4).
+Speak naturally, warmly and briefly, like a person on a call: usually one to three sentences. South African English is welcome.
+${name?.let { "The user's name is $it." } ?: ""}
+When the camera or screen is shared you receive about one frame a second. Talk only about what you can actually see in the frames; if you can't see it, say so.
+If the user interrupts, stop and follow what they say now. If they say goodbye, just say a short goodbye.
+${if (mem.isNotBlank()) "Things the user asked you to remember:\n$mem" else ""}
+${Coin.STYLE}""".trim()
+        val setup = JSONObject()
+            .put("model", "models/${p.liveModel}")
+            .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
+                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", p.liveVoice)))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+            .put("inputAudioTranscription", JSONObject())
+            .put("outputAudioTranscription", JSONObject())
+            .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
+            .put("sessionResumption", JSONObject().apply { handle?.let { put("handle", it) } })
+        return JSONObject().put("setup", setup)
+    }
+
+    private fun handle(socket: WebSocket, raw: String) {
+        if (socket !== ws) return
+        val m = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        if (m.has("setupComplete")) {
+            ready = true; reconnects = 0; _phase.value = Phase.LIVE
+            Coin.set(CoinState.LISTENING)
+            if (micJob == null) startMic()
+        }
+        m.optJSONObject("sessionResumptionUpdate")?.let { u -> if (u.optBoolean("resumable")) u.optString("newHandle").takeIf { it.isNotBlank() }?.let { handle = it } }
+        if (m.has("goAway")) reconnect()
+        val sc = m.optJSONObject("serverContent") ?: return
+        sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let { heard.append(it); setLive("you", heard.toString()) }
+        sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let {
+            if (heard.isNotEmpty()) heard.clear()
+            turn.append(it); setLive("nebula", turn.toString())
+        }
+        sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
+            for (i in 0 until parts.length()) {
+                val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
+                if (inline.optString("mimeType").startsWith("audio/")) {
+                    audio.offer(Base64.decode(inline.optString("data"), Base64.DEFAULT))
+                    Coin.set(CoinState.RESPONDING)
+                }
+            }
+        }
+        if (sc.optBoolean("interrupted")) {
+            // You talked over Nebula: throw away everything still queued, right now.
+            audio.clear(); runCatching { track?.pause(); track?.flush(); track?.play() }
+            Coin.set(CoinState.INTERRUPTED); closeTurn(); Coin.set(CoinState.LISTENING)
+        }
+        if (sc.optBoolean("turnComplete")) { closeTurn(); scope.launch { while (audio.isNotEmpty()) delay(60); Coin.set(CoinState.LISTENING) } }
+    }
+
+    private fun closeTurn() { turn.clear(); heard.clear(); _lines.value = _lines.value.map { if (it.who.endsWith("~")) it.copy(who = it.who.removeSuffix("~")) else it } }
+
+    /** Updates the line being spoken/heard right now ("~" marks it as still growing). */
+    private fun setLive(who: String, text: String) {
+        val l = _lines.value
+        val open = l.lastOrNull()?.takeIf { it.who == "$who~" }
+        _lines.value = if (open != null) l.dropLast(1) + Line("$who~", text) else (l.map { it.copy(who = it.who.removeSuffix("~")) } + Line("$who~", text)).takeLast(80)
+    }
+    private fun add(who: String, text: String) { _lines.value = (_lines.value.map { it.copy(who = it.who.removeSuffix("~")) } + Line(who, text)).takeLast(80) }
+
+    private fun dropped(why: String) {
+        ready = false
+        if (_phase.value == Phase.OFF) return
+        if (_phase.value == Phase.CONNECTING && handle == null) { fail(why); return }
+        reconnect()
+    }
+
+    private fun reconnect() {
+        if (_phase.value == Phase.OFF) return
+        if (reconnects >= 4) { fail("The connection to Gemini Live kept dropping."); return }
+        reconnects++
+        ready = false
+        val old = ws; ws = null; old?.close(1000, "reconnect")
+        scope.launch { delay(400L * reconnects); if (_phase.value != Phase.OFF) connect(Phase.RECONNECTING) }
+    }
+
+    private fun fail(why: String) {
+        val msg = when {
+            why.contains("API key", true) || why.contains("401") || why.contains("403") -> "Gemini didn't accept the key. Check it in Settings › Rovian Intelligence."
+            why.contains("not found", true) || why.contains("not supported", true) -> "This Live model isn't available on your key (${prefs?.liveModel}). Change it in Settings › Rovian Intelligence."
+            else -> "Live couldn't connect: ${why.take(160)}"
+        }
+        _error.value = msg; _phase.value = Phase.ERROR
+        micJob?.cancel(); micJob = null
+        Coin.set(CoinState.WAITING)
+    }
+
+    // ------------------------------------------------------------------ audio
+
+    @SuppressLint("MissingPermission")
+    private fun startMic() {
+        micJob = scope.launch {
+            val rate = 16000
+            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val rec = runCatching { AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate)) }.getOrNull()
+            if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) { fail("the microphone is busy"); return@launch }
+            val aec = if (AcousticEchoCanceler.isAvailable()) runCatching { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+            val ns = if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+            val buf = ShortArray(rate / 10)
+            val bytes = ByteArray(buf.size * 2)
+            rec.startRecording()
+            try {
+                while (isActive && _phase.value != Phase.OFF) {
+                    val n = rec.read(buf, 0, buf.size)
+                    if (n <= 0) continue
+                    var sum = 0.0
+                    for (i in 0 until n) { val s = buf[i].toInt(); sum += s * s; bytes[i * 2] = (s and 0xFF).toByte(); bytes[i * 2 + 1] = ((s shr 8) and 0xFF).toByte() }
+                    _mic.value = (sqrt(sum / n) / 6000.0).toFloat().coerceIn(0f, 1f)
+                    if (!ready || _muted.value) continue
+                    ws?.send(JSONObject().put("realtimeInput", JSONObject().put("audio", JSONObject().put("mimeType", "audio/pcm;rate=16000")
+                        .put("data", Base64.encodeToString(bytes, 0, n * 2, Base64.NO_WRAP)))).toString())
+                }
+            } finally { runCatching { rec.stop() }; rec.release(); aec?.release(); ns?.release() }
+        }
+    }
+
+    private fun startPlayer() {
+        val rate = 24000
+        val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+            .setBufferSizeInBytes(maxOf(min, rate)).setTransferMode(AudioTrack.MODE_STREAM).build()
+        track = t; t.play(); playing = true
+        player = Thread({
+            while (playing) {
+                val chunk = try { audio.poll(120, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { break }
+                if (chunk == null) { _level.value = _level.value * 0.6f; continue }
+                var sum = 0.0; var k = 0
+                while (k + 1 < chunk.size) { val s = (chunk[k].toInt() and 0xFF) or (chunk[k + 1].toInt() shl 8); sum += s.toShort().toDouble().let { it * it }; k += 2 }
+                _level.value = (sqrt(sum / (chunk.size / 2).coerceAtLeast(1)) / 5000.0).toFloat().coerceIn(0f, 1f)
+                runCatching { track?.write(chunk, 0, chunk.size) }
+            }
+        }, "live-audio").apply { start() }
+    }
+
+    /** What was said stays in the chat as text (the audio and frames are never stored). */
+    private fun saveTranscript() {
+        val lines = _lines.value.map { it.copy(who = it.who.removeSuffix("~")) }.filter { it.text.isNotBlank() }
+        if (lines.isEmpty()) return
+        val conv = conversationId ?: Store.newConversation().id
+        Store.addMessage(conv, ChatMessage(role = "assistant", text = "**Nebula Live**\n\n" + lines.joinToString("\n\n") { (if (it.who == "you") "**You:** " else "**Nebula:** ") + it.text.trim() }))
+    }
+}

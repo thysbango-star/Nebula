@@ -1,9 +1,7 @@
 package com.nebula.assistant.ui.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,16 +10,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.runtime.remember
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,20 +23,29 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,19 +53,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nebula.assistant.agent.TaskEngine
 import com.nebula.assistant.data.FileRecord
 import com.nebula.assistant.data.NebulaPrefs
 import com.nebula.assistant.data.Store
+import com.nebula.assistant.data.TaskStatus
+import com.nebula.assistant.rovian.Coin
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -84,7 +93,6 @@ class Host(
     val version: String,
 )
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: Host, startTab: Int, startTask: String?, startConv: String? = null) {
     val p = Pal
@@ -92,29 +100,37 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
     val tasks by Store.tasks.collectAsState()
     val files by Store.files.collectAsState()
     val activity by engine.activity.collectAsState()
+    val drafts by Coin.draft.collectAsState()
+    val model by Coin.model.collectAsState()
+    val coin by Coin.state.collectAsState()
 
+    var intro by rememberSaveable { mutableStateOf(!prefs.introSeen && !prefs.onboarded) }
     var onboarded by rememberSaveable { mutableStateOf(prefs.onboarded) }
-    var tab by rememberSaveable { mutableIntStateOf(startTab) }
-    var overlay by rememberSaveable { mutableStateOf(if (startTask != null) "task" else "") }
+    var overlay by rememberSaveable { mutableStateOf(when { startTask != null -> "task"; startTab == 1 -> "tasks"; startTab == 2 -> "files"; else -> "" }) }
     var taskId by rememberSaveable { mutableStateOf(startTask) }
     var convId by rememberSaveable { mutableStateOf(conversations.firstOrNull { System.currentTimeMillis() - it.updatedAt < 30 * 60_000 }?.id) }
-    var hasKey by rememberSaveable { mutableStateOf(prefs.groqKey.isNotBlank()) }
-    LaunchedEffect(startTab, startTask) { tab = startTab; if (startTask != null) { taskId = startTask; overlay = "task" } }
-    LaunchedEffect(startConv) { if (startConv != null) { convId = startConv; tab = 0; overlay = "" } }
+    var hasKey by rememberSaveable { mutableStateOf(prefs.groqKey.isNotBlank() || prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank()) }
+    var liveMode by rememberSaveable { mutableStateOf("voice") }
+    var mode by remember { mutableStateOf(prefs.intelMode) }
+    LaunchedEffect(startTab, startTask) { if (startTask != null) { taskId = startTask; overlay = "task" } else if (startTab == 1) overlay = "tasks" else if (startTab == 2) overlay = "files" }
+    LaunchedEffect(startConv) { if (startConv != null) { convId = startConv; overlay = "" } }
 
     val fileMap = files.associateBy { it.id }
     val taskMap = tasks.associateBy { it.id }
     fun ensureConv(): String = convId ?: Store.newConversation().id.also { convId = it }
     val chatActions = ChatActions(
-        send = { engine.submit(ensureConv(), it) },
+        send = { text, ids -> engine.submit(ensureConv(), text, ids) },
         mic = { host.voice(ensureConv()) },
         stop = { convId?.let { engine.stop(it) } },
         answer = { id, choice -> engine.answer(id, choice) },
         openTask = { taskId = it; overlay = "task" },
         openFile = host.openFile,
         openUrl = host.openUrl,
+        live = { m -> liveMode = m; overlay = "live" },
+        create = { overlay = "create" },
     )
 
+    if (intro) { Intro { prefs.introSeen = true; intro = false }; return }
     if (!onboarded) {
         Onboarding(perms, host.requestPerm, host.restricted, { prefs.groqKey = it; hasKey = true }, { engine.testKey(it) }, host.getKey) {
             prefs.onboarded = true; onboarded = true
@@ -122,120 +138,153 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
         return
     }
 
-    BackHandler(enabled = overlay.isNotEmpty() || tab != 0) { if (overlay.isNotEmpty()) overlay = "" else tab = 0 }
+    BackHandler(enabled = overlay.isNotEmpty()) { overlay = if (overlay == "task" && taskId != null) "" else "" }
 
-    Box(Modifier.fillMaxSize().background(p.bg)) {
+    Backdrop(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            TopBar(tab, { tab = it }, onHistory = { overlay = "history" }, onSettings = { overlay = "settings" },
-                onNew = if (tab == 0) ({ convId = null }) else null,
-                badge = tasks.count { it.status == com.nebula.assistant.data.TaskStatus.REQUIRES_INPUT })
+            Header(mode, onMode = { mode = it; prefs.intelMode = it }, onMenu = { overlay = "drawer" }, onNew = { convId = null },
+                badge = tasks.count { it.status == TaskStatus.REQUIRES_INPUT })
             SupportBanners()
-            AnimatedContent(tab, transitionSpec = {
-                val dir = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 320f)) { it / 4 * dir } + fadeIn(tween(260))) togetherWith
-                    (slideOutHorizontally(tween(220)) { -it / 5 * dir } + fadeOut(tween(160)))
-            }, label = "tabs", modifier = Modifier.weight(1f)) { t ->
-                when (t) {
-                    0 -> {
-                        val conv = conversations.firstOrNull { it.id == convId }
-                        ChatScreen(conv?.messages.orEmpty(), taskMap, fileMap, convId?.let { activity[it] }, hasKey || prefs.groqKey.isNotBlank(), chatActions) { overlay = "settings" }
-                    }
-                    1 -> TasksScreen(tasks, onAssign = { text -> val c = Store.newConversation(); engine.submit(c.id, text) },
-                        onOpen = { taskId = it; overlay = "task" }, busy = false, onMic = { host.voice(Store.newConversation().id) })
-                    else -> FilesScreen(files, host.openFile, host.shareFile, { Store.deleteFile(it.id) }) { tab = 0; chatActions.send(it) }
-                }
+            val conv = conversations.firstOrNull { it.id == convId }
+            Box(Modifier.weight(1f)) {
+                ChatScreen(conv?.messages.orEmpty(), taskMap, fileMap,
+                    ChatLive(convId?.let { activity[it] }, convId?.let { drafts[it] }, model, coin),
+                    hasKey || prefs.groqKey.isNotBlank() || prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank(),
+                    prefs.userName, chatActions) { overlay = "settings" }
             }
         }
 
-        // Overlays slide up from the bottom with a spring.
-        AnimatedVisibility(overlay == "task" && taskId != null && taskMap[taskId] != null,
-            enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { it } + fadeIn(),
-            exit = slideOutVertically(tween(240)) { it } + fadeOut()) {
+        Sheet(overlay == "drawer", fromLeft = true) {
+            Drawer(conversations.filter { it.messages.isNotEmpty() }, convId, tasks.count { it.status == TaskStatus.REQUIRES_INPUT },
+                onPick = { convId = it; overlay = "" }, onDelete = { Store.deleteConversation(it); if (convId == it) convId = null },
+                onNew = { convId = null; overlay = "" }, onGo = { overlay = it }, onClose = { overlay = "" })
+        }
+        Sheet(overlay == "tasks") {
+            Page("Tasks", { overlay = "" }) {
+                TasksScreen(tasks, onAssign = { text -> val c = Store.newConversation(); engine.submit(c.id, text) },
+                    onOpen = { taskId = it; overlay = "task" }, busy = false, onMic = { host.voice(Store.newConversation().id) })
+            }
+        }
+        Sheet(overlay == "files") {
+            Page("Files", { overlay = "" }) {
+                FilesScreen(files, host.openFile, host.shareFile, { Store.deleteFile(it.id) }) { overlay = ""; chatActions.send(it, emptyList()) }
+            }
+        }
+        Sheet(overlay == "create") {
+            CreateScreen(prefs, files, host.openFile, onClose = { overlay = "" }, onSettings = { overlay = "settings" })
+        }
+        Sheet(overlay == "memory") { MemoryScreen(prefs, onClose = { overlay = "" }) }
+        Sheet(overlay == "task" && taskId != null && taskMap[taskId] != null) {
             taskMap[taskId]?.let { t ->
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     TaskDetail(t, fileMap, onClose = { overlay = "" }, onAnswer = { engine.answer(t.id, it) },
                         onCancel = { engine.cancel(t.id) }, onRetry = { overlay = ""; val c = Store.newConversation(); engine.submit(c.id, t.title) },
                         onDelete = { overlay = ""; Store.deleteTask(t.id) }, onOpenFile = host.openFile,
-                        onOpenChat = { convId = t.conversationId; tab = 0; overlay = "" })
+                        onOpenChat = { convId = t.conversationId; overlay = "" })
                 }
             }
         }
-        AnimatedVisibility(overlay == "settings", enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { it } + fadeIn(),
-            exit = slideOutVertically(tween(240)) { it } + fadeOut()) {
+        Sheet(overlay == "settings") {
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 SettingsScreen(prefs, perms, SettingsActions(
-                    close = { overlay = ""; hasKey = prefs.groqKey.isNotBlank() },
+                    close = { overlay = ""; hasKey = prefs.groqKey.isNotBlank() || prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank(); mode = prefs.intelMode },
                     saveKey = { prefs.groqKey = it; hasKey = true }, testKey = { engine.testKey(it) }, getKey = host.getKey,
                     setWake = host.setWake, wakeSensitivity = host.wakeSensitivity, requestPerm = host.requestPerm, restricted = host.restricted,
                     previewSound = host.previewSound, setDefaultSound = host.setDefaultSound, setTheme = host.setTheme,
-                    replayOnboarding = { prefs.onboarded = false; onboarded = false; overlay = "" },
+                    replayOnboarding = { prefs.onboarded = false; prefs.introSeen = false; intro = true; onboarded = false; overlay = "" },
                 ), host.version)
             }
         }
-        AnimatedVisibility(overlay == "history", enter = slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 340f)) { -it } + fadeIn(),
-            exit = slideOutHorizontally(tween(220)) { -it } + fadeOut()) {
-            History(conversations.filter { it.messages.isNotEmpty() }, convId, onPick = { convId = it; tab = 0; overlay = "" },
-                onDelete = { Store.deleteConversation(it); if (convId == it) convId = null }, onNew = { convId = null; tab = 0; overlay = "" }, onClose = { overlay = "" })
+        AnimatedVisibility(overlay == "live", enter = fadeIn(tween(380)), exit = fadeOut(tween(260))) {
+            LiveScreen(prefs, liveMode, ensureConv(), onClose = { overlay = "" }, onSettings = { overlay = "settings" })
+        }
+    }
+}
+
+/** Full-screen pages rise from the bottom; the drawer slides in from the left. */
+@Composable
+private fun Sheet(visible: Boolean, fromLeft: Boolean = false, content: @Composable () -> Unit) {
+    AnimatedVisibility(visible,
+        enter = if (fromLeft) slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 340f)) { -it } + fadeIn() else slideInVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { it / 3 } + fadeIn(tween(220)),
+        exit = if (fromLeft) slideOutHorizontally(tween(220)) { -it } + fadeOut() else slideOutVertically(tween(220)) { it / 4 } + fadeOut(tween(180))) { content() }
+}
+
+@Composable
+fun Page(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Backdrop(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+                Spacer(Modifier.width(12.dp))
+                Text(title, style = MaterialTheme.typography.headlineSmall)
+            }
+            content()
         }
     }
 }
 
 @Composable
-private fun TopBar(tab: Int, onTab: (Int) -> Unit, onHistory: () -> Unit, onSettings: () -> Unit, onNew: (() -> Unit)?, badge: Int) {
+fun GlassIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
     val p = Pal
+    Icon(icon, desc, tint = p.text, modifier = Modifier.size(44.dp).clip(CircleShape).background(p.glass).border(1.dp, p.glassEdge, CircleShape).pressable(onClick).padding(11.dp))
+}
+
+@Composable
+private fun Header(mode: String, onMode: (String) -> Unit, onMenu: () -> Unit, onNew: () -> Unit, badge: Int) {
+    val p = Pal
+    var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RoundIcon(Icons.Rounded.Menu, "History", onHistory)
+        Box {
+            GlassIcon(Icons.Rounded.Menu, "Menu", onMenu)
+            if (badge > 0) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(p.warn))
+        }
         Spacer(Modifier.weight(1f))
-        // Segmented control with a sliding indicator.
-        val labels = listOf("Chat", "Tasks", "Files")
-        BoxWithConstraints(Modifier.width(228.dp).height(42.dp).clip(CircleShape).background(p.surface).border(1.dp, p.line, CircleShape).padding(4.dp)) {
-            val w = maxWidth / 3
-            val x by animateDpAsState(w * tab, spring(dampingRatio = 0.72f, stiffness = 420f), label = "seg")
-            Box(Modifier.offset(x = x).width(w).fillMaxHeight().clip(CircleShape).background(p.text))
-            Row(Modifier.fillMaxSize()) {
-                labels.forEachIndexed { i, l ->
-                    Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).pressable({ onTab(i) }), contentAlignment = Alignment.Center) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(l, style = MaterialTheme.typography.labelLarge, color = if (tab == i) p.bg else p.dim)
-                            if (i == 1 && badge > 0) { Spacer(Modifier.width(4.dp)); Box(Modifier.size(7.dp).clip(CircleShape).background(p.warn)) }
-                        }
-                    }
+        Box {
+            Row(Modifier.clip(CircleShape).pressable({ open = true }).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Nebula ", style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp))
+                Text(when (mode) { "fast" -> "Fast"; "reasoning" -> "Think"; else -> "Chat" }, fontFamily = Accent, fontStyle = FontStyle.Italic, fontSize = 21.sp, color = p.text)
+                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = p.dim, modifier = Modifier.size(20.dp))
+            }
+            DropdownMenu(open, { open = false }) {
+                listOf("auto" to "Auto · picks the right model", "fast" to "Fast · quickest replies", "reasoning" to "Think · deeper reasoning").forEach { (k, l) ->
+                    DropdownMenuItem(text = { Text(l, style = MaterialTheme.typography.bodyMedium, color = if (k == mode) p.flame else p.text) }, onClick = { onMode(k); open = false })
                 }
             }
         }
         Spacer(Modifier.weight(1f))
-        AnimatedContent(onNew != null, label = "new") { show ->
-            if (show) RoundIcon(Icons.Rounded.Add, "New chat") { onNew?.invoke() } else RoundIcon(Icons.Rounded.Settings, "Settings", onSettings)
-        }
+        GlassIcon(Icons.Rounded.Edit, "New chat", onNew)
     }
 }
 
 @Composable
-private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) {
+private fun Drawer(list: List<com.nebula.assistant.data.Conversation>, current: String?, waiting: Int, onPick: (String) -> Unit, onDelete: (String) -> Unit,
+                   onNew: () -> Unit, onGo: (String) -> Unit, onClose: () -> Unit) {
     val p = Pal
-    Icon(icon, desc, tint = p.text, modifier = Modifier.size(42.dp).clip(CircleShape).background(p.surface).border(1.dp, p.line, CircleShape).pressable(onClick).padding(10.dp))
-}
-
-@Composable
-private fun History(list: List<com.nebula.assistant.data.Conversation>, current: String?, onPick: (String) -> Unit, onDelete: (String) -> Unit, onNew: () -> Unit, onClose: () -> Unit) {
-    val p = Pal
-    Box(Modifier.fillMaxSize().background(p.bg.copy(alpha = 0.6f)).pressable(onClose)) {
-        Column(Modifier.fillMaxHeight().width(320.dp).background(p.bg).statusBarsPadding().pressable({})) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Chats", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
-                RoundIcon(Icons.Rounded.Close, "Close", onClose)
-            }
-            Box(Modifier.padding(horizontal = 16.dp)) { Chip("New chat", icon = Icons.Rounded.Add, onClick = onNew) }
-            Spacer(Modifier.height(10.dp))
-            LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (list.isEmpty()) item { Text("No chats yet.", color = p.faint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(8.dp)) }
-                items(list, key = { it.id }) { c ->
-                    NCard(Modifier.fillMaxWidth(), color = if (c.id == current) p.surface2 else p.surface, radius = 18.dp, onClick = { onPick(c.id) }) {
-                        Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f)).pressable(onClose)) {
+        Backdrop(Modifier.fillMaxHeight().width(316.dp).clip(RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp)).pressable({}), glowY = 0.05f) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Row(Modifier.padding(start = 20.dp, top = 16.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NebulaOrb(30.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Nebula", style = MaterialTheme.typography.headlineSmall)
+                    Text(" 3.6", fontFamily = Accent, fontStyle = FontStyle.Italic, fontSize = 20.sp, color = p.dim)
+                }
+                NavRow(Icons.Rounded.Edit, "New chat", null, onNew)
+                NavRow(Icons.Rounded.GraphicEq, "Nebula Live", null) { onGo("live") }
+                NavRow(Icons.Rounded.AutoAwesome, "Create", null) { onGo("create") }
+                NavRow(Icons.Rounded.Checklist, "Tasks", if (waiting > 0) "$waiting waiting" else null) { onGo("tasks") }
+                NavRow(Icons.Rounded.Folder, "Files", null) { onGo("files") }
+                NavRow(Icons.Rounded.Memory, "Memory", null) { onGo("memory") }
+                NavRow(Icons.Rounded.Settings, "Settings", null) { onGo("settings") }
+                Text("Recent", style = MaterialTheme.typography.labelMedium, color = p.faint, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))
+                LazyColumn(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (list.isEmpty()) item { Text("Your chats will show here.", color = p.faint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp)) }
+                    items(list, key = { it.id }) { c ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (c.id == current) p.glass else androidx.compose.ui.graphics.Color.Transparent)
+                            .pressable({ onPick(c.id) }).padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(c.updatedAt)) + " · ${c.messages.size} messages",
-                                    style = MaterialTheme.typography.labelMedium, color = p.faint)
+                                Text(c.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(c.updatedAt)), style = MaterialTheme.typography.labelSmall, color = p.faint)
                             }
                             Icon(Icons.Rounded.DeleteOutline, "Delete", tint = p.faint, modifier = Modifier.size(36.dp).clip(CircleShape).pressable({ onDelete(c.id) }).padding(8.dp))
                         }
@@ -243,6 +292,18 @@ private fun History(list: List<com.nebula.assistant.data.Conversation>, current:
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NavRow(icon: ImageVector, label: String, badge: String?, onClick: () -> Unit) {
+    val p = Pal
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(16.dp)).pressable(onClick).padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = p.text, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (badge != null) Text(badge, style = MaterialTheme.typography.labelMedium, color = p.warn)
     }
 }
 
