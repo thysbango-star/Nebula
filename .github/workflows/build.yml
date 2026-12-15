@@ -94,3 +94,14 @@ jobs:
           body_path: release-notes.md
           files: Nebula.apk
           make_latest: true
+
+      - name: Publish 3.6 test build (pre-release, never "latest")
+        if: steps.sign.outputs.signed == 'true' && github.ref == 'refs/heads/nebula-3.0'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.6.${{ github.run_number }}
+          name: Nebula 3.6 test ${{ github.run_number }}
+          body: "Nebula 3.6 test build from ${{ github.sha }}. Tap Nebula.apk to install over your current Nebula."
+          files: Nebula.apk
+          prerelease: true
+          make_latest: false
