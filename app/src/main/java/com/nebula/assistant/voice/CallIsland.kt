@@ -166,22 +166,9 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
     Column(Modifier.padding(horizontal = ISLAND_GLOW_DP.dp).padding(top = ISLAND_GLOW_DP.dp, bottom = ISLAND_GLOW_DP.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         // Above the pill: "Share screen with Live" (like Gemini), or the actions row from +.
-        Box(Modifier.width(width)) {
-            AnimatedVisibility(actions, enter = fadeIn(spring(stiffness = 500f)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 500f)) { it / 2 },
-                exit = fadeOut(spring(stiffness = 900f)) + slideOutVertically(spring(stiffness = 900f)) { it / 3 }) {
-                Row(Modifier.padding(bottom = 10.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(Icons.Rounded.OpenInNew, "Open", pal, clarity) { actions = false; onPlus() }
-                    if (liveReady) Chip(Icons.Rounded.GraphicEq, "Live", pal, clarity) { actions = false; onLive(false) }
-                    Chip(Icons.Rounded.CloseFullscreen, "Minimise", pal, clarity) { actions = false; PresenceState.minimised.value = true }
-                    Chip(Icons.Rounded.Close, "Close", pal, clarity) { actions = false; VoiceState.onStop?.invoke() }
-                }
-            }
-            AnimatedVisibility(!actions && liveReady && (presence == Presence.ACTIVATION || presence == Presence.LISTENING),
-                enter = fadeIn(spring(stiffness = Spring.StiffnessLow)) + slideInVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)) { it / 2 },
-                exit = fadeOut(spring(stiffness = 900f))) {
-                Chip(Icons.Rounded.ScreenShare, "Share screen with Live", pal, clarity, Modifier.padding(bottom = 10.dp)) { onLive(true) }
-            }
-        }
+        Above(Modifier.width(width), actions, liveReady && (presence == Presence.ACTIVATION || presence == Presence.LISTENING), liveReady, pal, clarity,
+            onOpen = { actions = false; onPlus() }, onLive = { screen -> actions = false; onLive(screen) },
+            onMinimise = { actions = false; PresenceState.minimised.value = true }, onClose = { actions = false; VoiceState.onStop?.invoke() })
 
         LiquidGlass(engine, pal, corner, band, lift = lift * shown, modifier = Modifier
             .graphicsLayer {
@@ -225,6 +212,28 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             // the handle: says "this can be dragged"
             if (presence != Presence.COMPACT) Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(width = 30.dp, height = 3.dp)
                 .clip(CircleShape).background(pal.inkSoft.copy(alpha = 0.35f)))
+        }
+    }
+}
+
+/** Above the glass: "Share screen with Live" (like Gemini), or the actions row from +. */
+@Composable
+private fun Above(modifier: Modifier, actions: Boolean, share: Boolean, liveReady: Boolean, pal: GlassPalette, clarity: Float,
+                  onOpen: () -> Unit, onLive: (Boolean) -> Unit, onMinimise: () -> Unit, onClose: () -> Unit) {
+    Box(modifier) {
+        AnimatedVisibility(actions, enter = fadeIn(spring(stiffness = 500f)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 500f)) { it / 2 },
+            exit = fadeOut(spring(stiffness = 900f)) + slideOutVertically(spring(stiffness = 900f)) { it / 3 }) {
+            Row(Modifier.padding(bottom = 10.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(Icons.Rounded.OpenInNew, "Open", pal, clarity, onClick = onOpen)
+                if (liveReady) Chip(Icons.Rounded.GraphicEq, "Live", pal, clarity) { onLive(false) }
+                Chip(Icons.Rounded.CloseFullscreen, "Minimise", pal, clarity, onClick = onMinimise)
+                Chip(Icons.Rounded.Close, "Close", pal, clarity, onClick = onClose)
+            }
+        }
+        AnimatedVisibility(!actions && share,
+            enter = fadeIn(spring(stiffness = Spring.StiffnessLow)) + slideInVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)) { it / 2 },
+            exit = fadeOut(spring(stiffness = 900f))) {
+            Chip(Icons.Rounded.ScreenShare, "Share screen with Live", pal, clarity, Modifier.padding(bottom = 10.dp)) { onLive(true) }
         }
     }
 }
