@@ -1,37 +1,58 @@
 package com.nebula.assistant.voice
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,97 +60,251 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
-/** Room around the pill for its glow to spill into (the island's window is exactly this much bigger). */
+/** Room around the surface for its glow to spill into (the island's window is exactly this much bigger). */
 const val ISLAND_GLOW_DP = 22f
 
 /**
- * The call-up island, Gemini's layout in Nebula's own material: the liquid glass pill at the bottom,
- * Nebula's answer in a glass card above it, and "Share screen with Live" on top.
- * The pill's light follows the real conversation: your mic while listening, Nebula's voice while speaking.
+ * Nebula Adaptive Presence: one glass surface that changes shape with what Nebula is doing.
+ *  - COMPACT      a small capsule (minimised): the Nebula light, a few live bars and one word. Tap or swipe up to expand.
+ *  - ACTIVATION   "Hey Nebula": the pill widens to full width as it arrives. "Ask Nebula".
+ *  - LISTENING    bars follow your microphone; the mic is a lit bead.
+ *  - PROCESSING   the bars draw together into one breathing light; a highlight travels along the glass.
+ *  - RESPONDING   the pill grows upward into a panel holding the answer; the bars follow Nebula's voice.
+ * Talking over Nebula flashes the glass and drops straight back to LISTENING.
  */
+enum class Presence { HIDDEN, COMPACT, ACTIVATION, LISTENING, PROCESSING, RESPONDING }
+
+object PresenceState {
+    /** The user minimised Nebula to its compact capsule (cleared when the conversation ends). */
+    val minimised = MutableStateFlow(false)
+    /** What's showing right now, for the edge light and the window owner. */
+    val current = MutableStateFlow(Presence.HIDDEN)
+}
+
+fun presenceOf(s: VoiceState.Session, minimised: Boolean, arriving: Boolean): Presence = when {
+    !s.active || s.gaming -> Presence.HIDDEN
+    minimised -> Presence.COMPACT
+    s.phase == VoiceState.Phase.LISTENING && arriving && s.transcript.isBlank() -> Presence.ACTIVATION
+    s.phase == VoiceState.Phase.LISTENING -> Presence.LISTENING
+    s.phase == VoiceState.Phase.THINKING -> Presence.PROCESSING
+    else -> Presence.RESPONDING
+}
+
+private fun Presence.mood(phase: VoiceState.Phase) = when (this) {
+    Presence.ACTIVATION, Presence.LISTENING -> PillMood.LISTENING
+    Presence.PROCESSING -> PillMood.PROCESSING
+    Presence.RESPONDING -> if (phase == VoiceState.Phase.SPEAKING) PillMood.SPEAKING else PillMood.IDLE
+    Presence.COMPACT -> phase.mood()
+    Presence.HIDDEN -> PillMood.IDLE
+}
+
+/** Expand 400 ms, contract 350 ms, dismiss 250 ms — springs, so it has a little physical weight. */
+private fun <T> motion(from: Presence, to: Presence, reduced: Boolean): FiniteAnimationSpec<T> = when {
+    reduced -> snap()
+    to == Presence.HIDDEN -> spring(dampingRatio = 1f, stiffness = 900f)
+    to == Presence.COMPACT -> spring(dampingRatio = 0.92f, stiffness = 520f)
+    from == Presence.HIDDEN || from == Presence.COMPACT -> spring(dampingRatio = 0.8f, stiffness = 330f)
+    else -> spring(dampingRatio = 0.9f, stiffness = 420f)
+}
+
 @Composable
 fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady: Boolean) {
     val s by VoiceState.session.collectAsState()
-    val blurOn by Glass.blur.collectAsState()
-    val blur by animateFloatAsState(if (blurOn) 1f else 0f, spring(stiffness = Spring.StiffnessLow), label = "clarity")
+    val minimised by PresenceState.minimised.collectAsState()
+    val style by Glass.style.collectAsState()
+    val pal = style.palette
     val reduced = rememberReducedMotion()
-    val show = s.active && !s.gaming
-    // Calm springs: settle without wobble. Reduced motion: a plain fade.
-    val grow = spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-    val shrink = spring<Float>(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
-    AnimatedVisibility(show,
-        enter = if (reduced) fadeIn() else fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-            scaleIn(grow, initialScale = 0.82f, transformOrigin = TransformOrigin(0.5f, 1f)),
-        exit = if (reduced) fadeOut() else fadeOut(shrink) +
-            scaleOut(shrink, targetScale = 0.7f, transformOrigin = TransformOrigin(0.5f, 1f))) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = ISLAND_GLOW_DP.dp, bottom = ISLAND_GLOW_DP.dp)) {
-            AnimatedVisibility(liveReady, enter = fadeIn(spring(stiffness = Spring.StiffnessLow)) +
-                slideInVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)) { it / 2 }) {
-                Row(Modifier.padding(bottom = 10.dp).glassSurface(blur, 50.dp).clickable { onLive(true) }
-                    .padding(horizontal = 15.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.ScreenShare, null, tint = Color.White, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Share screen with Live", color = Color.White, fontSize = 14.sp)
-                }
-            }
-            val answer = s.reply.takeIf { it.isNotBlank() && (s.phase == VoiceState.Phase.SPEAKING || s.phase == VoiceState.Phase.DONE || s.phase == VoiceState.Phase.ERROR) }
-            AnimatedVisibility(answer != null,
-                enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + expandVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)),
-                exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) + shrinkVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium))) {
-                Text(answer.orEmpty(), color = Color.White, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 6, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth().glassSurface(blur, 26.dp)
-                        .padding(horizontal = 18.dp, vertical = 16.dp))
-            }
+    val blurOn by Glass.blur.collectAsState()
+    val clarity by animateFloatAsState(if (blurOn) 1f else 0f, spring(stiffness = Spring.StiffnessLow), label = "clarity")
 
-            val mood = s.phase.mood()
-            LiquidGlassPill(mood, s.level, height = ISLAND_HEIGHT_DP.dp) { engine ->
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Add, "Open Nebula", tint = Color.White, modifier = Modifier.size(26.dp))
+    // ACTIVATION: the first moment after "Hey Nebula", until you start talking.
+    var arriving by remember { mutableStateOf(false) }
+    LaunchedEffect(s.active, s.startedAt) {
+        if (s.active) { arriving = true; delay(900); arriving = false }
+        else { arriving = false; PresenceState.minimised.value = false }
+    }
+    LaunchedEffect(s.level > 0.22f) { if (s.level > 0.22f) arriving = false }
+    var actions by remember { mutableStateOf(false) }
+    val presence = presenceOf(s, minimised, arriving)
+    LaunchedEffect(presence) { PresenceState.current.value = presence; if (presence == Presence.HIDDEN || presence == Presence.COMPACT) actions = false }
+
+    val ts = remember { MutableTransitionState(Presence.HIDDEN) }
+    ts.targetState = presence
+    if (ts.isIdle && ts.currentState == Presence.HIDDEN) return
+    val tr = rememberTransition(ts, label = "presence")
+
+    val full = (LocalConfiguration.current.screenWidthDp - 48).dp
+    val width by tr.animateDp({ motion(initialState, targetState, reduced) }, label = "w") {
+        when (it) { Presence.HIDDEN -> full * 0.58f; Presence.COMPACT -> 184.dp; else -> full }
+    }
+    val band by tr.animateDp({ motion(initialState, targetState, reduced) }, label = "band") { if (it == Presence.COMPACT) 46.dp else ISLAND_HEIGHT_DP.dp }
+    val corner by tr.animateDp({ motion(initialState, targetState, reduced) }, label = "corner") { if (it == Presence.RESPONDING) 28.dp else 32.dp }
+    val shown by tr.animateFloat({ if (reduced) tween(150) else motion(initialState, targetState, false) }, label = "alpha") { if (it == Presence.HIDDEN) 0f else 1f }
+    val lift by tr.animateFloat({ motion(initialState, targetState, reduced) }, label = "lift") { when (it) { Presence.HIDDEN -> 0f; Presence.COMPACT -> 0.55f; else -> 1f } }
+
+    val engine = rememberPillEngine(presence.mood(s.phase), s.level, reduced)
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val drag = remember { Animatable(0f) }
+    val dismissAt = with(density) { 56.dp.toPx() }
+
+    Column(Modifier.padding(horizontal = ISLAND_GLOW_DP.dp).padding(top = ISLAND_GLOW_DP.dp, bottom = ISLAND_GLOW_DP.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        // Above the pill: "Share screen with Live" (like Gemini), or the actions row from +.
+        Box(Modifier.width(width)) {
+            AnimatedVisibility(actions, enter = fadeIn(spring(stiffness = 500f)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 500f)) { it / 2 },
+                exit = fadeOut(spring(stiffness = 900f)) + slideOutVertically(spring(stiffness = 900f)) { it / 3 }) {
+                Row(Modifier.padding(bottom = 10.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(Icons.Rounded.OpenInNew, "Open", pal, clarity) { actions = false; onPlus() }
+                    if (liveReady) Chip(Icons.Rounded.GraphicEq, "Live", pal, clarity) { actions = false; onLive(false) }
+                    Chip(Icons.Rounded.CloseFullscreen, "Minimise", pal, clarity) { actions = false; PresenceState.minimised.value = true }
+                    Chip(Icons.Rounded.Close, "Close", pal, clarity) { actions = false; VoiceState.onStop?.invoke() }
                 }
-                Box(Modifier.weight(1f).padding(start = 4.dp), contentAlignment = Alignment.CenterStart) {
-                    when {
-                        // Listening and you're talking but no words yet: show the voice itself.
-                        mood == PillMood.LISTENING && s.transcript.isBlank() && s.level > 0.08f -> PillMeter(engine)
-                        mood == PillMood.SPEAKING -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            PillMeter(engine, bars = 5); Spacer(Modifier.width(10.dp))
-                            Text("Speaking", color = Color.White, fontSize = 17.sp)
-                        }
-                        else -> Text(when {
-                            mood == PillMood.LISTENING && s.transcript.isNotBlank() -> s.transcript
-                            mood == PillMood.PROCESSING -> s.transcript.ifBlank { "Just a sec…" }
-                            mood == PillMood.LISTENING -> if (s.followUp) "Listening…" else "Ask Nebula"
-                            else -> "Ask Nebula"
-                        }, color = Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                val listening = mood == PillMood.LISTENING
-                val ring by animateFloatAsState(if (listening) 1f + s.level.coerceIn(0f, 1f) * 0.35f else 1f,
-                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium), label = "ring")
-                val lit by animateFloatAsState(if (listening) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "lit")
-                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                    if (lit > 0.01f) Box(Modifier.size((40 * ring).dp).clip(CircleShape).background(Color(0xFF3D73FF).copy(alpha = 0.28f * lit)))
-                    Box(Modifier.size(40.dp).clip(CircleShape)
-                        .drawBehind {
-                            // a lit glass bead while listening; just the icon otherwise
-                            drawCircle(Brush.radialGradient(
-                                0f to Color(0xFFB4CCFF).copy(alpha = lit), 0.45f to Color(0xFF4B84FF).copy(alpha = lit), 1f to Color(0xFF1F43C2).copy(alpha = lit),
-                                center = Offset(size.width * 0.36f, size.height * 0.3f), radius = size.width * 0.85f))
-                        }
-                        .clickable { if (listening) VoiceState.onStop?.invoke() else VoiceState.onAgain?.invoke() }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Mic, if (listening) "Stop" else "Ask again", tint = Color.White, modifier = Modifier.size(22.dp))
-                    }
-                }
-                if (liveReady) Box(Modifier.size(44.dp).clip(CircleShape).clickable { onLive(false) }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.GraphicEq, "Nebula Live", tint = Color.White, modifier = Modifier.size(24.dp))
-                }
-                Spacer(Modifier.width(6.dp))
+            }
+            AnimatedVisibility(!actions && liveReady && (presence == Presence.ACTIVATION || presence == Presence.LISTENING),
+                enter = fadeIn(spring(stiffness = Spring.StiffnessLow)) + slideInVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)) { it / 2 },
+                exit = fadeOut(spring(stiffness = 900f))) {
+                Chip(Icons.Rounded.ScreenShare, "Share screen with Live", pal, clarity, Modifier.padding(bottom = 10.dp)) { onLive(true) }
             }
         }
+
+        LiquidGlass(engine, pal, corner, band, lift = lift * shown, modifier = Modifier
+            .graphicsLayer {
+                alpha = shown
+                translationY = drag.value + (1f - shown) * 18.dp.toPx()
+                scaleY = 0.9f + 0.1f * shown
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+            }
+            .width(width)
+            .pointerInput(presence) {
+                // Swipe down to dismiss; on the compact capsule, swipe up to expand.
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        val d = drag.value
+                        when {
+                            d > dismissAt -> VoiceState.onStop?.invoke()
+                            d < -dismissAt / 2 && presence == Presence.COMPACT -> PresenceState.minimised.value = false
+                        }
+                        scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f)) }
+                    },
+                    onDragCancel = { scope.launch { drag.animateTo(0f, spring(stiffness = 500f)) } },
+                ) { change, dy -> change.consume(); scope.launch { drag.snapTo((drag.value + dy * if (drag.value < 0) 0.4f else 1f).coerceIn(-80f, 400f)) } }
+            }
+            .semantics { contentDescription = "Nebula, ${presence.name.lowercase()}" },
+        ) {
+            Column {
+                // RESPONDING: the pill has grown into a panel; the answer lives inside the same glass.
+                val answer = s.reply.takeIf { it.isNotBlank() && presence == Presence.RESPONDING }
+                AnimatedVisibility(answer != null,
+                    enter = fadeIn(spring(stiffness = 400f)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = 330f), expandFrom = Alignment.Bottom),
+                    exit = fadeOut(spring(stiffness = 700f)) + shrinkVertically(spring(dampingRatio = 1f, stiffness = 520f), shrinkTowards = Alignment.Bottom)) {
+                    Text(answer.orEmpty(), color = pal.ink, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 7, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp))
+                }
+                if (presence == Presence.COMPACT || (ts.currentState == Presence.COMPACT && !ts.isIdle)) {
+                    CompactRow(engine, pal, s, band) { PresenceState.minimised.value = false }
+                } else {
+                    PillRow(engine, pal, s, presence, band, liveReady, onActions = { actions = !actions }, onLive = { onLive(false) })
+                }
+            }
+            // the handle: says "this can be dragged"
+            if (presence != Presence.COMPACT) Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(width = 30.dp, height = 3.dp)
+                .clip(CircleShape).background(pal.inkSoft.copy(alpha = 0.35f)))
+        }
+    }
+}
+
+@Composable
+private fun PillRow(engine: PillEngine, pal: GlassPalette, s: VoiceState.Session, presence: Presence, band: Dp, liveReady: Boolean,
+                    onActions: () -> Unit, onLive: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(band).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundIcon(Icons.Rounded.Add, "More", pal.ink, onActions)
+        // The middle: words while there are words to read, otherwise the voice itself.
+        val middle = when {
+            presence == Presence.ACTIVATION -> "ask"
+            presence == Presence.LISTENING && s.transcript.isNotBlank() -> "words"
+            else -> "wave"
+        }
+        Crossfade(middle, Modifier.weight(1f), animationSpec = tween(200), label = "middle") { m ->
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (m == "wave") Alignment.Center else Alignment.CenterStart) {
+                when (m) {
+                    "ask" -> Text("Ask Nebula", color = pal.ink, fontSize = 18.sp, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
+                    "words" -> Text(s.transcript, color = pal.ink, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp))
+                    else -> PresenceWaveform(engine, pal)
+                }
+            }
+        }
+        // The mic: a lit bead while Nebula listens (200 ms), plain otherwise. Tap: "I'm done" / "ask again".
+        val listening = presence == Presence.LISTENING || presence == Presence.ACTIVATION
+        val lit by animateFloatAsState(if (listening) 1f else 0f, tween(200), label = "lit")
+        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+            if (lit > 0.01f) Box(Modifier.size((40 * (1f + s.level.coerceIn(0f, 1f) * 0.32f * lit)).dp).clip(CircleShape).background(pal.bead.copy(alpha = 0.26f * lit)))
+            Box(Modifier.size(40.dp).clip(CircleShape)
+                .drawBehind {
+                    drawCircle(Brush.radialGradient(
+                        0f to pal.beadHi.copy(alpha = lit), 0.45f to pal.bead.copy(alpha = lit), 1f to pal.beadLo.copy(alpha = lit),
+                        center = Offset(size.width * 0.36f, size.height * 0.3f), radius = size.width * 0.85f))
+                }
+                .clickable { VoiceState.onAgain?.invoke() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Mic, if (listening) "Done talking" else "Ask again",
+                    tint = androidx.compose.ui.graphics.lerp(pal.ink, Color.White, lit), modifier = Modifier.size(22.dp))
+            }
+        }
+        if (liveReady) RoundIcon(Icons.Rounded.GraphicEq, "Nebula Live", pal.ink, onLive)
+        Spacer(Modifier.width(4.dp))
+    }
+}
+
+@Composable
+private fun CompactRow(engine: PillEngine, pal: GlassPalette, s: VoiceState.Session, band: Dp, onExpand: () -> Unit) {
+    Row(Modifier.height(band).fillMaxWidth().clickable(onClickLabel = "Expand Nebula", onClick = onExpand).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        // the Nebula light: breathes with whatever is happening
+        Box(Modifier.size(16.dp).drawBehind {
+            engine.tick
+            val r = size.minDimension / 2f * (0.82f + 0.18f * maxOf(engine.level, engine.think * (0.5f + 0.5f * kotlin.math.sin(engine.clock * Math.PI.toFloat()))))
+            drawCircle(Brush.radialGradient(0f to pal.poolHi, 0.45f to pal.pool, 1f to pal.bead.copy(alpha = 0f), center = center, radius = r * 1.4f), r * 1.4f)
+        })
+        Spacer(Modifier.width(10.dp))
+        PresenceWaveform(engine, pal, bars = 5, width = 40.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(when (s.phase) {
+            VoiceState.Phase.LISTENING -> "Listening"
+            VoiceState.Phase.THINKING -> "Thinking"
+            VoiceState.Phase.SPEAKING -> "Speaking"
+            else -> "Ready"
+        }, color = pal.inkSoft, fontSize = 14.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun RoundIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = tint, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun Chip(icon: ImageVector, label: String, pal: GlassPalette, clarity: Float, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.glassSurface(clarity, 50.dp, pal).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = pal.ink, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(label, color = pal.ink, fontSize = 14.sp, maxLines = 1)
     }
 }

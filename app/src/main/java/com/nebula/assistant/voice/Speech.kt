@@ -9,6 +9,7 @@ import com.nebula.assistant.data.NebulaPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -122,7 +123,33 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     private suspend fun play(audio: Pair<ByteArray, String>, onLevel: (Float) -> Unit) {
         val f = File(context.cacheDir, "nebula_voice_${System.nanoTime()}.${audio.second}")
         f.writeBytes(audio.first)
-        try {
+        // How loud Nebula's voice is at each moment, so the island's light moves with what you hear.
+        val env = if (audio.second == "wav") VoiceEnvelope.fromWav(audio.first) else null
+        try { kotlinx.coroutines.coroutineScope {
+            val meter = launch {
+                var vis: android.media.audiofx.Visualizer? = null
+                try {
+                    while (true) {
+                        delay(33)
+                        val mp = player ?: continue
+                        val playing = runCatching { mp.isPlaying }.getOrDefault(false)
+                        if (!playing) continue
+                        if (env != null) {
+                            onLevel(env.at(runCatching { mp.currentPosition }.getOrDefault(0)))
+                        } else {
+                            // Not WAV (ElevenLabs mp3): read the output itself, if the phone allows it.
+                            if (vis == null) vis = runCatching {
+                                android.media.audiofx.Visualizer(mp.audioSessionId).apply {
+                                    captureSize = android.media.audiofx.Visualizer.getCaptureSizeRange()[0].coerceAtLeast(128); enabled = true
+                                }
+                            }.getOrNull()
+                            val wave = vis?.let { v -> ByteArray(v.captureSize).also { runCatching { v.getWaveForm(it) } } }
+                            onLevel(if (wave != null) VoiceEnvelope.levelU8(wave) else 0f)
+                        }
+                    }
+                } finally { runCatching { vis?.release() } }
+            }
+            try {
             suspendCancellableCoroutine { cont ->
                 val mp = MediaPlayer()
                 player = mp
@@ -134,7 +161,8 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
                 mp.prepareAsync()
                 cont.invokeOnCancellation { runCatching { mp.stop(); mp.release() } }
             }
-        } finally {
+            } finally { meter.cancel() }
+        } } finally {
             onLevel(0f); runCatching { player?.release() }; player = null; f.delete()
         }
     }
@@ -233,6 +261,47 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
             }
             if (sb.isNotBlank()) out += sb.toString()
             return out.map { it.trim() }.filter { it.isNotEmpty() }
+        }
+    }
+}
+
+/**
+ * The loudness of a spoken clip over time, worked out once from its WAV samples (20 ms steps),
+ * then read at the player's position while it plays. Same 0..1 scale as the microphone level.
+ */
+class VoiceEnvelope private constructor(private val levels: FloatArray, private val stepMs: Int) {
+    fun at(ms: Int): Float = if (levels.isEmpty()) 0f else levels[(ms / stepMs).coerceIn(0, levels.size - 1)]
+
+    companion object {
+        fun fromWav(bytes: ByteArray): VoiceEnvelope? = runCatching {
+            val b = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            var pos = 12; var rate = 24000; var channels = 1; var bits = 16; var dataAt = -1; var dataLen = 0
+            while (pos + 8 <= bytes.size) {
+                val id = String(bytes, pos, 4, Charsets.US_ASCII); val len = b.getInt(pos + 4)
+                if (id == "fmt ") { channels = b.getShort(pos + 10).toInt(); rate = b.getInt(pos + 12); bits = b.getShort(pos + 22).toInt() }
+                if (id == "data") { dataAt = pos + 8; dataLen = if (len <= 0 || dataAt + len > bytes.size) bytes.size - dataAt else len; break }
+                pos += 8 + len + (len and 1)
+            }
+            if (dataAt < 0 || bits != 16) return null
+            val frameBytes = 2 * channels.coerceAtLeast(1)
+            val step = 20; val perStep = rate * step / 1000
+            val frames = dataLen / frameBytes
+            val out = FloatArray((frames + perStep - 1) / perStep)
+            for (i in out.indices) {
+                var sum = 0.0; var n = 0
+                var f = i * perStep
+                val end = minOf(frames, f + perStep)
+                while (f < end) { val v = b.getShort(dataAt + f * frameBytes) / 32768.0; sum += v * v; n++; f++ }
+                out[i] = Audio.level(kotlin.math.sqrt(sum / n.coerceAtLeast(1)))
+            }
+            VoiceEnvelope(out, step)
+        }.getOrNull()
+
+        /** Visualizer bytes are unsigned 8-bit, centred on 128. */
+        fun levelU8(w: ByteArray): Float {
+            var sum = 0.0
+            for (x in w) { val v = ((x.toInt() and 0xFF) - 128) / 128.0; sum += v * v }
+            return Audio.level(kotlin.math.sqrt(sum / w.size.coerceAtLeast(1)))
         }
     }
 }

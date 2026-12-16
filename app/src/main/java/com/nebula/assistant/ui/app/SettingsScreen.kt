@@ -119,6 +119,18 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
 
         VoiceGroup(prefs)
 
+        Group("Nebula presence") {
+            Keyed(tick) {
+                Text("Glass", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
+                val style = com.nebula.assistant.voice.GlassStyle.of(prefs.glassStyle)
+                ChipRow(com.nebula.assistant.voice.GlassStyle.entries.map { it.label }, style.label) { label ->
+                    com.nebula.assistant.voice.GlassStyle.entries.firstOrNull { it.label == label }?.let { prefs.glassStyle = it.id; tick++ }
+                }
+                Text(style.note, style = MaterialTheme.typography.bodySmall, color = Pal.dim, modifier = Modifier.padding(top = 6.dp))
+                Toggle("Edge light", "A soft light round the screen edge that shows what Nebula is doing. Never covers anything you can tap.", prefs.edgeLight) { prefs.edgeLight = it; tick++ }
+            }
+        }
+
         Group("Nebula Notch") {
             NotchSize(prefs)
             Keyed(tick) {

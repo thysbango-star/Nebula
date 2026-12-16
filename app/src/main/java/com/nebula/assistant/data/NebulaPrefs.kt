@@ -93,6 +93,10 @@ class NebulaPrefs(context: Context) {
 
     /** Theme: "system", "light" or "dark". */
     var theme: String get() = sp.getString("theme", "system") ?: "system"; set(v) = sp.edit().putString("theme", v).apply()
+    /** Rovian Glass material for Nebula's presence: obsidian, pearl, aurora or matted (Forma can set this). */
+    var glassStyle: String get() = sp.getString("glass_style", "obsidian") ?: "obsidian"; set(v) = sp.edit().putString("glass_style", v).apply()
+    /** Soft light round the screen edge while Nebula is open. */
+    var edgeLight: Boolean get() = bool("edge_light", true); set(v) = setBool("edge_light", v)
 
     var onboarded: Boolean get() = bool("onboarded", false); set(v) = setBool("onboarded", v)
 

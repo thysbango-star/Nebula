@@ -107,6 +107,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
     }
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
+        if (k == "glass_style" || k == "edge_light") readGlass()
         if (k != null && k.startsWith("notch_")) main.post {
             layout = readLayout()
             lp?.let { p -> p.x = cutoutOffsetX() + dp(layout.x); p.y = dp(layout.y); update() }
@@ -135,6 +136,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
     fun start() {
         if (view != null) return
         owner.start()
+        readGlass()
         // Layers, bottom to top: glow, R3cket points, island (so the island is never covered).
         val gp = fullScreen(false).apply { title = "Nebula Glow" }
         glowView = compose { GlowOverlay() }.also { v -> v.visibility = View.GONE; glowLp = gp; runCatching { wm.addView(v, gp) } }
@@ -156,9 +158,9 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
                 .collect { show -> liveView?.visibility = if (show) View.VISIBLE else View.GONE }
         }
         // "Hey Nebula": Gemini-style island at the bottom of the screen (touchable, sized to itself).
-        val lp3 = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        val lp3 = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.BOTTOM; y = dp(com.nebula.assistant.voice.ISLAND_BOTTOM_DP - com.nebula.assistant.voice.ISLAND_GLOW_DP); title = "Nebula island"
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(com.nebula.assistant.voice.ISLAND_BOTTOM_DP - com.nebula.assistant.voice.ISLAND_GLOW_DP); title = "Nebula island"
         }
         callView = compose {
             com.nebula.assistant.voice.CallIsland(
@@ -214,8 +216,9 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         scope.launch { com.nebula.assistant.sports.Sports.run(prefs) }
         // Full-screen glow while Nebula is listening (not in games).
         scope.launch {
-            VoiceState.session.collect { s ->
-                if (s.active && !s.gaming) { showGlow(); setGlowBlur(true); main.removeCallbacks(hideCall); callView?.visibility = View.VISIBLE }
+            combine(VoiceState.session, com.nebula.assistant.voice.PresenceState.minimised) { s, m -> s to m }.collect { (s, minimised) ->
+                // Compact presence: the screen stays clear (no blur, no shade); only the small capsule floats.
+                if (s.active && !s.gaming) { showGlow(); setGlowBlur(!minimised); main.removeCallbacks(hideCall); callView?.visibility = View.VISIBLE }
                 else if (!s.active) { setGlowBlur(false); hideGlowSoon(); main.removeCallbacks(hideCall); main.postDelayed(hideCall, 500) }
             }
         }
@@ -465,6 +468,11 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
     // ------------------------------------------------------------------ geometry & actions
 
     private val GLOW_BLUR_DP = 12f
+    /** Rovian Glass style and edge light, from Settings (or Forma, through the same preference). */
+    private fun readGlass() {
+        com.nebula.assistant.voice.Glass.style.value = com.nebula.assistant.voice.GlassStyle.of(prefs.glassStyle)
+        com.nebula.assistant.voice.Glass.edgeLight.value = prefs.edgeLight
+    }
     private fun dp(v: Float) = (v * service.resources.displayMetrics.density).toInt()
 
     /** Horizontal offset so the island sits exactly over the camera hole. */
