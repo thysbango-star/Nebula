@@ -1,11 +1,6 @@
 package com.nebula.assistant.voice
 
 import android.database.ContentObserver
-import android.graphics.BlurMaskFilter
-import android.graphics.LinearGradient
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -39,15 +34,11 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -183,13 +174,6 @@ class PillEngine {
     internal val shape = Path()
     internal var built = Size.Zero
     internal var builtCorner = -1f
-    internal var builtFor: GlassPalette? = null
-    internal val matrix = Matrix()
-    internal var density = 0f
-    internal val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    internal val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    internal val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    internal var glowShader: LinearGradient? = null
 }
 
 private class Field(
@@ -257,35 +241,32 @@ private fun DrawScope.drawLiquidGlass(e: PillEngine, pal: GlassPalette, clarity:
     val r = cornerPx.coerceAtMost(h / 2f)
     val band = bandPx.coerceAtMost(h)
     val top = h - band                       // where the light band starts
-    if (e.built != size || e.density != density || e.builtCorner != r || e.builtFor !== pal) {
-        e.built = size; e.density = density; e.builtCorner = r; e.builtFor = pal
+    if (e.built != size || e.builtCorner != r) {
+        e.built = size; e.builtCorner = r
         e.shape.reset(); e.shape.addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r)))
-        e.shadowPaint.maskFilter = BlurMaskFilter(18.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-        e.glowPaint.maskFilter = BlurMaskFilter(24.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-        e.edgePaint.maskFilter = BlurMaskFilter(5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-        val g = pal.glow
-        e.glowShader = LinearGradient(0f, 0f, w * 1.2f, 0f,
-            intArrayOf(g[0].toArgb(), g[1].toArgb(), g[2].toArgb(), g[3].toArgb(), g[0].toArgb()),
-            floatArrayOf(0f, 0.28f, 0.52f, 0.78f, 1f), Shader.TileMode.MIRROR)
-        e.edgePaint.shader = LinearGradient(0f, top + band * 0.42f, 0f, h,
-            intArrayOf(pal.pool.copy(alpha = 0f).toArgb(), pal.pool.copy(alpha = 0.5f).toArgb(), pal.poolHi.copy(alpha = 0.78f).toArgb()),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
     }
     val t = e.time
-    drawIntoCanvas { c ->
-        val nc = c.nativeCanvas
-        // 1. shadow: the glass is lifted off the screen
-        e.shadowPaint.color = android.graphics.Color.argb((pal.shadow * lift * 255).toInt().coerceIn(0, 255), 0, 0, 10)
-        nc.drawRoundRect(6.dp.toPx(), top + band * 0.3f, w - 6.dp.toPx(), h + 12.dp.toPx() * lift, r, r, e.shadowPaint)
-        // 2. diffuse glow, colours slowly sliding along it, brightest below
-        e.matrix.setTranslate(-(t * 0.18f % 1f) * w * 2.4f, 0f)
-        e.glowShader?.setLocalMatrix(e.matrix)
-        e.glowPaint.shader = e.glowShader
-        val g = (e.glow * pal.glowStrength * lift).coerceIn(0f, 1f)
-        e.glowPaint.alpha = (g * 0.85f * 255).toInt()
-        nc.drawRoundRect(-2.dp.toPx(), top + band * 0.35f, w + 2.dp.toPx(), h + 10.dp.toPx(), r, r, e.glowPaint)
-        e.glowPaint.alpha = (g * 0.3f * 255).toInt()
-        nc.drawRoundRect(0f, -2.dp.toPx(), w, h, r, r, e.glowPaint)
+    val outside = if (pal.additive) BlendMode.Plus else BlendMode.SrcOver
+    // 1. shadow: a soft oval under the glass, so it sits above the screen (pure gradients: soft on every phone)
+    run {
+        val c = Offset(w / 2f, h - band * 0.2f + 8.dp.toPx() * lift)
+        val rad = band * 0.95f
+        scale((w * 0.5f + band * 0.35f) / rad, 1f, pivot = c) {
+            drawCircle(Brush.radialGradient(0f to Color.Black.copy(alpha = pal.shadow * lift), 0.55f to Color.Black.copy(alpha = pal.shadow * lift * 0.45f), 1f to Color.Transparent,
+                center = c, radius = rad), radius = rad, center = c)
+        }
+    }
+    // 2. diffuse glow below and around: three soft lights drifting slowly along it
+    val g = (e.glow * pal.glowStrength * lift).coerceIn(0f, 1f)
+    if (g > 0.01f) for (i in 0..2) {
+        val x = w * (0.2f + 0.3f * i) + sin(t * 0.4f + i * 2.1f) * w * 0.08f
+        val c = Offset(x, h - band * 0.1f)
+        val rad = band * (1.05f + 0.15f * sin(t * 0.6f + i))
+        val col = pal.glow[(i + (t * 0.05f).toInt()) % pal.glow.size]
+        scale((w * 0.3f) / rad, 1f, pivot = c) {
+            drawCircle(Brush.radialGradient(0f to col.copy(alpha = 0.5f * g), 0.5f to col.copy(alpha = 0.2f * g), 1f to Color.Transparent,
+                center = c, radius = rad), radius = rad, center = c, blendMode = outside)
+        }
     }
     clipPath(e.shape) {
         // 3. the glass: clearer over a blurred screen; denser (with a faint frost at the top) where blur isn't available
@@ -297,9 +278,9 @@ private fun DrawScope.drawLiquidGlass(e: PillEngine, pal: GlassPalette, clarity:
         FIELDS.forEachIndexed { i, f ->
             val col = pal.fields[i % pal.fields.size]
             val x = w * (0.5f + f.ax * sin(t * f.fx + f.px) + f.bx * sin(t * f.gx + f.qx))
-            val y = top + band * (f.y0 + f.ay * sin(t * f.fy + f.py))
-            val rad = band * (f.r0 + 0.18f * sin(t * f.fr + f.px)) * (0.8f + e.energy * 0.6f)
-            val a = (f.alpha * e.energy * pal.fieldStrength).coerceIn(0f, 1f)
+            val y = top + band * (0.42f + 0.58f * f.y0 + f.ay * sin(t * f.fy + f.py))
+            val rad = band * (f.r0 + 0.18f * sin(t * f.fr + f.px)) * (0.7f + e.energy * 0.5f)
+            val a = (f.alpha * e.energy * pal.fieldStrength * 0.5f).coerceIn(0f, 1f)
             scale(f.stretch, 1f, pivot = Offset(x, y)) {
                 drawCircle(Brush.radialGradient(
                     0f to col.copy(alpha = a), 0.45f to col.copy(alpha = a * 0.38f), 1f to Color.Transparent,
@@ -337,10 +318,10 @@ private fun DrawScope.drawLiquidGlass(e: PillEngine, pal: GlassPalette, clarity:
             p.lineTo(u * w, y)
         }
         p.lineTo(w, h); p.close()
-        drawIntoCanvas { c ->
-            e.edgePaint.alpha = ((0.5f + 0.5f * e.glow + e.pulse * 0.3f + e.flash * 0.3f).coerceIn(0f, 1f) * pal.poolStrength * 255).toInt()
-            c.nativeCanvas.drawPath(p.asAndroidPath(), e.edgePaint)
-        }
+        val pa = ((0.45f + 0.4f * e.glow + e.pulse * 0.25f + e.flash * 0.3f).coerceIn(0f, 1f) * pal.poolStrength)
+        drawPath(p, Brush.verticalGradient(
+            0f to pal.pool.copy(alpha = 0f), 0.45f to pal.pool.copy(alpha = 0.32f * pa), 1f to pal.poolHi.copy(alpha = 0.62f * pa),
+            startY = base - amp * 1.1f, endY = h))
     }
 }
 
