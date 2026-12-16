@@ -65,6 +65,16 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
     private var lp: WindowManager.LayoutParams? = null
     private var glowView: ComposeView? = null
     private var liveView: ComposeView? = null
+    private var callView: ComposeView? = null
+    private val hideCall = Runnable { callView?.visibility = View.GONE }
+
+    /** From the island: end the quick voice session and carry on in Nebula Live (with the screen if asked). */
+    private fun goLive(screen: Boolean) {
+        VoiceState.onStop?.invoke()
+        com.nebula.assistant.live.Live.start(service, null)
+        com.nebula.assistant.live.Live.setMinimized(true)
+        if (screen) service.startActivity(Intent(service, com.nebula.assistant.live.LiveScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
     private var clickView: ComposeView? = null
     private var clickTouchable: Boolean? = null
     private val owner = OverlayOwner()
@@ -144,6 +154,18 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
             combine(com.nebula.assistant.live.Live.phase, com.nebula.assistant.live.Live.minimized) { ph, m -> m && ph != com.nebula.assistant.live.Live.Phase.OFF && ph != com.nebula.assistant.live.Live.Phase.ERROR }
                 .collect { show -> liveView?.visibility = if (show) View.VISIBLE else View.GONE }
         }
+        // "Hey Nebula": Gemini-style island at the bottom of the screen (touchable, sized to itself).
+        val lp3 = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.BOTTOM; y = dp(com.nebula.assistant.voice.ISLAND_BOTTOM_DP); title = "Nebula island"
+        }
+        callView = compose {
+            com.nebula.assistant.voice.CallIsland(
+                onPlus = { VoiceState.onStop?.invoke(); openApp(null, null) },
+                onLive = { screen -> goLive(screen) },
+                liveReady = prefs.geminiKey.isNotBlank(),
+            )
+        }.also { v -> v.visibility = View.GONE; runCatching { wm.addView(v, lp3) } }
         val cv = compose { NotchUi(this@NotchController) }
         val p = WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -191,7 +213,10 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         scope.launch { com.nebula.assistant.sports.Sports.run(prefs) }
         // Full-screen glow while Nebula is listening (not in games).
         scope.launch {
-            VoiceState.session.collect { s -> if (s.active && !s.gaming) showGlow() else if (!s.active) hideGlowSoon() }
+            VoiceState.session.collect { s ->
+                if (s.active && !s.gaming) { showGlow(); main.removeCallbacks(hideCall); callView?.visibility = View.VISIBLE }
+                else if (!s.active) { hideGlowSoon(); main.removeCallbacks(hideCall); main.postDelayed(hideCall, 400) }
+            }
         }
         // R3cket: tap-point markers, and keep the screen awake while gaming.
         scope.launch {
@@ -275,8 +300,8 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         runCatching { service.contentResolver.unregisterContentObserver(volumeObserver) }
         runCatching { service.unregisterReceiver(screenReceiver) }
         runCatching { service.getSharedPreferences("nebula", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefListener) }
-        listOfNotNull(view, glowView, clickView, liveView).forEach { runCatching { wm.removeView(it) } }
-        view = null; glowView = null; clickView = null; liveView = null; lp = null
+        listOfNotNull(view, glowView, clickView, liveView, callView).forEach { runCatching { wm.removeView(it) } }
+        view = null; glowView = null; clickView = null; liveView = null; callView = null; lp = null
         owner.stop()
     }
 

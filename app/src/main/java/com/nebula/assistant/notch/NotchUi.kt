@@ -163,7 +163,7 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
     val ringer = c.ringer.takeIf { prefs.notchRinger }
     val mode = when {
         s.preview -> Mode.PREVIEW
-        s.voice.active -> Mode.VOICE // Hey Nebula always shows, even with the notch's extras switched off
+        s.voice.active && s.voice.gaming -> Mode.VOICE // in games: the compact notch; otherwise the island at the bottom takes over
         !prefs.notchEnabled -> Mode.NONE
         c.unlock != null -> Mode.UNLOCK
         s.beam !is BeamUi.Idle -> Mode.BEAM
