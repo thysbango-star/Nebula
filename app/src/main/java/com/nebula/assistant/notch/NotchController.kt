@@ -138,6 +138,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         // Layers, bottom to top: glow, R3cket points, island (so the island is never covered).
         val gp = fullScreen(false).apply { title = "Nebula Glow" }
         glowView = compose { GlowOverlay() }.also { v -> v.visibility = View.GONE; glowLp = gp; runCatching { wm.addView(v, gp) } }
+        if (Build.VERSION.SDK_INT >= 31) runCatching { wm.addCrossWindowBlurEnabledListener(service.mainExecutor, blurListener) }
         val kp = fullScreen(false).apply { title = "R3cket points" }
         clickView = compose { ClickerOverlay(service) }.also { v -> v.visibility = View.GONE; clickLp = kp; runCatching { wm.addView(v, kp) } }
         // Nebula Live minimised: a floating bar near the bottom, above other apps (touchable, sized to itself).
@@ -157,7 +158,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         // "Hey Nebula": Gemini-style island at the bottom of the screen (touchable, sized to itself).
         val lp3 = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.BOTTOM; y = dp(com.nebula.assistant.voice.ISLAND_BOTTOM_DP); title = "Nebula island"
+            gravity = Gravity.BOTTOM; y = dp(com.nebula.assistant.voice.ISLAND_BOTTOM_DP - com.nebula.assistant.voice.ISLAND_GLOW_DP); title = "Nebula island"
         }
         callView = compose {
             com.nebula.assistant.voice.CallIsland(
@@ -214,8 +215,8 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         // Full-screen glow while Nebula is listening (not in games).
         scope.launch {
             VoiceState.session.collect { s ->
-                if (s.active && !s.gaming) { showGlow(); main.removeCallbacks(hideCall); callView?.visibility = View.VISIBLE }
-                else if (!s.active) { hideGlowSoon(); main.removeCallbacks(hideCall); main.postDelayed(hideCall, 400) }
+                if (s.active && !s.gaming) { showGlow(); setGlowBlur(true); main.removeCallbacks(hideCall); callView?.visibility = View.VISIBLE }
+                else if (!s.active) { setGlowBlur(false); hideGlowSoon(); main.removeCallbacks(hideCall); main.postDelayed(hideCall, 500) }
             }
         }
         // R3cket: tap-point markers, and keep the screen awake while gaming.
@@ -300,6 +301,8 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         runCatching { service.contentResolver.unregisterContentObserver(volumeObserver) }
         runCatching { service.unregisterReceiver(screenReceiver) }
         runCatching { service.getSharedPreferences("nebula", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefListener) }
+        if (Build.VERSION.SDK_INT >= 31) runCatching { wm.removeCrossWindowBlurEnabledListener(blurListener) }
+        blurAnim?.cancel(); glowBlurOn = false; com.nebula.assistant.voice.Glass.blur.value = false
         listOfNotNull(view, glowView, clickView, liveView, callView).forEach { runCatching { wm.removeView(it) } }
         view = null; glowView = null; clickView = null; liveView = null; callView = null; lp = null
         owner.stop()
@@ -383,6 +386,34 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
     }
     private fun hideGlowSoon() { main.removeCallbacks(removeGlow); main.postDelayed(removeGlow, 900) }
 
+    // Real blur of the screen behind the call-up (Android 12+, when the phone allows cross-window blur:
+    // battery saver and some phones turn it off). The pill's glass reads [Glass.blur] and turns denser without it.
+    private var glowBlurOn = false
+    private var blurAnim: android.animation.ValueAnimator? = null
+    private val blurListener = java.util.function.Consumer<Boolean> { enabled ->
+        if (!enabled) setGlowBlur(false) else if (glowView?.visibility == View.VISIBLE && callView?.visibility == View.VISIBLE) setGlowBlur(true)
+    }
+    private fun setGlowBlur(on: Boolean) {
+        if (Build.VERSION.SDK_INT < 31) return
+        val v = glowView ?: return; val p = glowLp ?: return
+        val can = on && wm.isCrossWindowBlurEnabled
+        if (can == glowBlurOn) return
+        glowBlurOn = can
+        com.nebula.assistant.voice.Glass.blur.value = can
+        blurAnim?.cancel()
+        if (can) p.flags = p.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        blurAnim = android.animation.ValueAnimator.ofInt(p.blurBehindRadius, if (can) dp(GLOW_BLUR_DP) else 0).apply {
+            duration = 280
+            addUpdateListener { a -> p.blurBehindRadius = a.animatedValue as Int; runCatching { wm.updateViewLayout(v, p) } }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (!glowBlurOn && p.blurBehindRadius == 0) { p.flags = p.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv(); runCatching { wm.updateViewLayout(v, p) } }
+                }
+            })
+            start()
+        }
+    }
+
     private fun showMarkers(touchable: Boolean) {
         val v = clickView ?: return
         v.visibility = View.VISIBLE
@@ -433,6 +464,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
 
     // ------------------------------------------------------------------ geometry & actions
 
+    private val GLOW_BLUR_DP = 12f
     private fun dp(v: Float) = (v * service.resources.displayMetrics.density).toInt()
 
     /** Horizontal offset so the island sits exactly over the camera hole. */
