@@ -129,8 +129,10 @@ object Live {
         if (!ready) return
         add("you", "[shared a photo]")
         ws?.send(JSONObject().put("realtimeInput", JSONObject().put("video", JSONObject().put("mimeType", "image/jpeg").put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP)))).toString())
-        ws?.send(JSONObject().put("clientContent", JSONObject().put("turns", JSONArray().put(JSONObject().put("role", "user")
-            .put("parts", JSONArray().put(JSONObject().put("text", "I'm showing you this photo. Have a look.")))).put("turnComplete", true)).toString())
+        val part = JSONObject().put("text", "I'm showing you this photo. Have a look.")
+        val turn = JSONObject().put("role", "user").put("parts", JSONArray().put(part))
+        val content = JSONObject().put("turns", JSONArray().put(turn)).put("turnComplete", true)
+        ws?.send(JSONObject().put("clientContent", content).toString())
     }
 
     fun sendText(text: String) {
