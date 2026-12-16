@@ -18,8 +18,8 @@ android {
         versionName = "3.6.$build"
 
         ndk {
-            // Galaxy phones (arm64) + x86_64 for the Android Studio emulator.
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            // Phones only (arm64): the x86_64 copy for emulators added 13 MB to every download.
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -40,7 +40,10 @@ android {
         release {
             signingConfig = if (keystorePath != null) signingConfigs.getByName("nebula")
                             else signingConfigs.getByName("debug")
-            isMinifyEnabled = false
+            // Strip unused library code (the full icon set alone was ~35 MB). Names are kept (no obfuscation) so
+            // crash reports stay readable and nothing that looks classes up by name can break.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
