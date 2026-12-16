@@ -206,7 +206,8 @@ class TaskEngine private constructor(private val context: Context) {
             val msg = out.message
             val calls = msg.optJSONArray("tool_calls")
             if (calls == null || calls.length() == 0) {
-                return finalize(run, null, msg.optString("content").replace(Regex("【[^】]*】"), "").trim())
+                val text = com.nebula.assistant.rovian.Coin.tidy(msg.optString("content").replace(Regex("【[^】]*】"), "").trim())
+                return finalize(run, null, text.ifBlank { "Okay." })
             }
             com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.TOOL_EXECUTION)
             run.messages.put(JSONObject().put("role", "assistant").put("content", msg.optString("content").ifBlank { "" })

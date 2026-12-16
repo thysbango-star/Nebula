@@ -28,12 +28,31 @@ object Coin {
         _draft.value = _draft.value.toMutableMap().apply { if (text == null) remove(conv) else put(conv, text) }
     }
 
-    private val bye = Regex("^(ok(ay)?[, ]*)?(bye|goodbye|good bye|see you|see ya|later|cheers|good ?night|talk (to you )?later|that's all|that is all)[.! ]*$", RegexOption.IGNORE_CASE)
-    private val thanks = Regex("^(thanks|thank you|thx|ta|cheers|appreciate it)[ a-z!.]{0,20}$", RegexOption.IGNORE_CASE)
+    private val bye = Regex("^(ok(ay)?[, ]*|alright[, ]*|thanks[, ]*|thank you[, ]*)?(nebula[, ]*)?(bye|bye bye|goodbye|good bye|see you( later)?|see ya|later|cheers|good ?night|talk (to you )?later|that'?s all|that is all|i'?m done|that'?s it)([, ]*nebula)?[.! ]*$", RegexOption.IGNORE_CASE)
+    private val thanks = Regex("^(ok(ay)?[, ]*)?(thanks|thank you|thx|ta|cheers|appreciate it|great,? thanks|perfect,? thanks)([, ]*(so much|a lot|nebula))*[.! ]*$", RegexOption.IGNORE_CASE)
 
     /** The user is closing the conversation, not asking anything. */
     fun isGoodbye(text: String) = bye.matches(text.trim())
     fun isThanks(text: String) = thanks.matches(text.trim())
+
+    /** A short, human closing for a goodbye or a thank-you (never "let me know if you need anything"). */
+    fun closing(text: String): String {
+        val t = text.lowercase()
+        return when {
+            isGoodbye(text) && Regex("night").containsMatchIn(t) -> "Good night!"
+            isGoodbye(text) -> listOf("Take care!", "Bye for now!", "Talk soon!").random()
+            else -> listOf("You're welcome!", "Anytime!", "My pleasure!").random()
+        }
+    }
+
+    private val closer = Regex("""(?i)\s*(let me know if (there'?s|you need|I can)[^.!?]*[.!?]|if you (need|have) anything else[^.!?]*[.!?]|(feel free|don'?t hesitate) to (ask|reach out|let me know)[^.!?]*[.!?]|is there anything else (I can|you'?d like)[^.!?]*[.!?]|happy to help with anything else[^.!?]*[.!?]|just let me know[^.!?]*[.!?])\s*$""")
+
+    /** Removes the sales-style closing line COIN never says. Applied to every reply before it's shown or spoken. */
+    fun tidy(reply: String): String {
+        var r = reply.trim()
+        repeat(2) { val n = r.replace(closer, "").trim(); if (n.isNotEmpty()) r = n }
+        return r
+    }
 
     /** How Nebula should talk: rules for the system prompt (tested behaviour, not templates). */
     const val STYLE = """

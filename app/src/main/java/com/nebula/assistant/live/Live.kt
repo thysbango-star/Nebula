@@ -86,6 +86,22 @@ object Live {
     private val turn = StringBuilder()
     private val heard = StringBuilder()
 
+    /** A phone action Live wants to take, waiting for your yes (said out loud or tapped). */
+    data class Approval(val question: String, val yes: String)
+    private val _approval = MutableStateFlow<Approval?>(null); val approval: StateFlow<Approval?> = _approval.asStateFlow()
+    private var approvalAnswer: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    fun answer(yes: Boolean) { approvalAnswer?.complete(yes) }
+    private var tools: com.nebula.assistant.agent.ToolExecutor? = null
+    private var endAfterTurn = false
+
+    // Echo protection: while Nebula's voice is playing, the mic only counts as you when it's clearly louder than
+    // the echo of Nebula itself (barge-in). Otherwise silence is sent, so Live never answers its own voice.
+    @Volatile private var lastPlay = 0L
+    @Volatile private var bargeUntil = 0L
+    private var echo = 0.0
+    private var loud = 0
+    private var audioMode: Int? = null
+
     fun available(prefs: NebulaPrefs) = prefs.geminiKey.isNotBlank()
 
     fun start(ctx: Context, conversation: String?) {
@@ -94,6 +110,9 @@ object Live {
         conversationId = conversation
         _lines.value = emptyList(); _error.value = ""; _framesSent.value = 0; handle = null; reconnects = 0
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        endAfterTurn = false; echo = 0.0; loud = 0
+        tools = com.nebula.assistant.agent.ToolExecutor(app!!, prefs!!, com.nebula.assistant.agent.GroqClient(prefs!!))
+        communicationAudio(true)
         ContextCompat.startForegroundService(ctx, Intent(ctx, LiveService::class.java))
         startPlayer()
         connect(Phase.CONNECTING)
@@ -108,6 +127,8 @@ object Live {
         playing = false; audio.clear(); player?.interrupt(); player = null
         runCatching { track?.pause(); track?.flush(); track?.release() }; track = null
         _source.value = Source.NONE; _level.value = 0f; _mic.value = 0f; _minimized.value = false
+        approvalAnswer?.complete(false); _approval.value = null
+        communicationAudio(false)
         app?.let { it.stopService(Intent(it, LiveService::class.java)) }
         saveTranscript()
         Coin.set(CoinState.SESSION_ENDED)
@@ -169,6 +190,9 @@ Speak naturally, warmly and briefly, like a person on a call: usually one to thr
 ${name?.let { "The user's name is $it." } ?: ""}
 When the camera or screen is shared you receive about one frame a second. Talk only about what you can actually see in the frames; if you can't see it, say so.
 If the user interrupts, stop and follow what they say now. If they say goodbye, just say a short goodbye.
+You can use the phone for the user with your tools: messages (SMS, WhatsApp), calls, alarms, timers, opening apps and links, music, the torch, documents, images and web search.
+Before sending a message or calling, say exactly what you'll send and to whom; the app then asks the user to confirm, so wait for the tool's result.
+After a tool runs, say the real result briefly. Never claim something happened if the tool said it didn't.
 ${if (mem.isNotBlank()) "Things the user asked you to remember:\n$mem" else ""}
 ${Coin.STYLE}""".trim()
         val setup = JSONObject()
@@ -180,6 +204,7 @@ ${Coin.STYLE}""".trim()
             .put("outputAudioTranscription", JSONObject())
             .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
             .put("sessionResumption", JSONObject().apply { handle?.let { put("handle", it) } })
+            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations())))
         return JSONObject().put("setup", setup)
     }
 
@@ -193,8 +218,21 @@ ${Coin.STYLE}""".trim()
         }
         m.optJSONObject("sessionResumptionUpdate")?.let { u -> if (u.optBoolean("resumable")) u.optString("newHandle").takeIf { it.isNotBlank() }?.let { handle = it } }
         if (m.has("goAway")) reconnect()
+        m.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->
+            for (i in 0 until calls.length()) { val c = calls.getJSONObject(i); scope.launch { runTool(c) } }
+        }
         val sc = m.optJSONObject("serverContent") ?: return
-        sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let { heard.append(it); setLive("you", heard.toString()) }
+        sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let {
+            heard.append(it); setLive("you", heard.toString().trim())
+            val said = heard.toString().trim()
+            // A spoken yes / no answers a waiting approval.
+            if (_approval.value != null) {
+                if (Regex("^(yes|yeah|yep|sure|ok(ay)?|do it|go ahead|send( it)?|call( them)?|please do|confirm)\\b", RegexOption.IGNORE_CASE).containsMatchIn(said)) answer(true)
+                else if (Regex("^(no|nope|don'?t|cancel|stop|wait)\\b", RegexOption.IGNORE_CASE).containsMatchIn(said)) answer(false)
+            }
+            // COIN: a goodbye ends Live once Nebula has said its goodbye back.
+            if (Coin.isGoodbye(said)) endAfterTurn = true
+        }
         sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let {
             if (heard.isNotEmpty()) heard.clear()
             turn.append(it); setLive("nebula", turn.toString())
@@ -213,7 +251,13 @@ ${Coin.STYLE}""".trim()
             audio.clear(); runCatching { track?.pause(); track?.flush(); track?.play() }
             Coin.set(CoinState.INTERRUPTED); closeTurn(); Coin.set(CoinState.LISTENING)
         }
-        if (sc.optBoolean("turnComplete")) { closeTurn(); scope.launch { while (audio.isNotEmpty()) delay(60); Coin.set(CoinState.LISTENING) } }
+        if (sc.optBoolean("turnComplete")) {
+            closeTurn()
+            scope.launch {
+                while (audio.isNotEmpty()) delay(60)
+                if (endAfterTurn) { delay(700); kotlinx.coroutines.withContext(Dispatchers.Main) { stop() } } else Coin.set(CoinState.LISTENING)
+            }
+        }
     }
 
     private fun closeTurn() { turn.clear(); heard.clear(); _lines.value = _lines.value.map { if (it.who.endsWith("~")) it.copy(who = it.who.removeSuffix("~")) else it } }
@@ -273,8 +317,22 @@ ${Coin.STYLE}""".trim()
                     if (n <= 0) continue
                     var sum = 0.0
                     for (i in 0 until n) { val s = buf[i].toInt(); sum += s * s; bytes[i * 2] = (s and 0xFF).toByte(); bytes[i * 2 + 1] = ((s shr 8) and 0xFF).toByte() }
-                    _mic.value = (sqrt(sum / n) / 6000.0).toFloat().coerceIn(0f, 1f)
+                    val rms = sqrt(sum / n)
+                    _mic.value = (rms / 6000.0).toFloat().coerceIn(0f, 1f)
                     if (!ready || _muted.value) continue
+                    val now = System.currentTimeMillis()
+                    val nebulaTalking = now - lastPlay < 450 || audio.isNotEmpty()
+                    var send = true
+                    if (nebulaTalking && now > bargeUntil) {
+                        // learn how loud Nebula's own echo is, and only let a clearly louder voice through
+                        echo = if (echo == 0.0) rms else echo * 0.92 + rms * 0.08
+                        loud = if (rms > maxOf(1500.0, echo * 2.6)) loud + 1 else 0
+                        if (loud >= 3) {
+                            bargeUntil = now + 1800; loud = 0
+                            audio.clear(); runCatching { track?.pause(); track?.flush(); track?.play() } // you're talking: Nebula stops at once
+                        } else send = false
+                    } else if (!nebulaTalking) { loud = 0 }
+                    if (!send) java.util.Arrays.fill(bytes, 0, n * 2, 0)
                     ws?.send(JSONObject().put("realtimeInput", JSONObject().put("audio", JSONObject().put("mimeType", "audio/pcm;rate=16000")
                         .put("data", Base64.encodeToString(bytes, 0, n * 2, Base64.NO_WRAP)))).toString())
                 }
@@ -286,7 +344,7 @@ ${Coin.STYLE}""".trim()
         val rate = 24000
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setBufferSizeInBytes(maxOf(min, rate)).setTransferMode(AudioTrack.MODE_STREAM).build()
         track = t; t.play(); playing = true
@@ -297,9 +355,92 @@ ${Coin.STYLE}""".trim()
                 var sum = 0.0; var k = 0
                 while (k + 1 < chunk.size) { val s = (chunk[k].toInt() and 0xFF) or (chunk[k + 1].toInt() shl 8); sum += s.toShort().toDouble().let { it * it }; k += 2 }
                 _level.value = (sqrt(sum / (chunk.size / 2).coerceAtLeast(1)) / 5000.0).toFloat().coerceIn(0f, 1f)
+                lastPlay = System.currentTimeMillis()
                 runCatching { track?.write(chunk, 0, chunk.size) }
+                lastPlay = System.currentTimeMillis()
             }
         }, "live-audio").apply { start() }
+    }
+
+    /**
+     * Call-style audio: the phone's echo canceller only works when Nebula's voice plays on the communication stream,
+     * so Live runs like a call, on the loudspeaker (or your earbuds / headset when connected).
+     */
+    private fun communicationAudio(on: Boolean) {
+        val am = app?.getSystemService(android.media.AudioManager::class.java) ?: return
+        runCatching {
+            if (on) {
+                audioMode = am.mode
+                am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    val devs = am.availableCommunicationDevices
+                    val pick = devs.firstOrNull { it.type in setOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+                        android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_HEADSET) }
+                        ?: devs.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                    pick?.let { am.setCommunicationDevice(it) }
+                } else am.isSpeakerphoneOn = true
+            } else {
+                if (android.os.Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice() else am.isSpeakerphoneOn = false
+                am.mode = audioMode ?: android.media.AudioManager.MODE_NORMAL
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ phone tools (same as the assistant)
+
+    private val skip = setOf("plan", "ask_user", "finish_task", "read_screen", "tap", "type_text", "scroll", "navigate", "look", "collect_list", "autoclicker", "set_points")
+
+    /** The assistant's tools, in Gemini's function-declaration format (types upper-case, no JSON-schema extras). */
+    private fun declarations(): JSONArray {
+        val out = JSONArray()
+        val all = com.nebula.assistant.agent.ToolDefs.all
+        for (i in 0 until all.length()) {
+            val f = all.getJSONObject(i).optJSONObject("function") ?: continue
+            if (f.optString("name") in skip) continue
+            val d = JSONObject().put("name", f.optString("name")).put("description", f.optString("description").take(900))
+            f.optJSONObject("parameters")?.let { p -> if ((p.optJSONObject("properties")?.length() ?: 0) > 0) d.put("parameters", schema(p)) }
+            out.put(d)
+        }
+        return out
+    }
+
+    private fun schema(o: JSONObject): JSONObject {
+        val r = JSONObject()
+        o.optString("type").takeIf { it.isNotBlank() }?.let { r.put("type", it.uppercase()) }
+        o.optString("description").takeIf { it.isNotBlank() }?.let { r.put("description", it) }
+        o.optJSONArray("enum")?.let { r.put("enum", it) }
+        o.optJSONObject("items")?.let { r.put("items", schema(it)) }
+        o.optJSONObject("properties")?.let { ps -> val p = JSONObject(); ps.keys().forEach { k -> p.put(k, schema(ps.getJSONObject(k))) }; r.put("properties", p) }
+        o.optJSONArray("required")?.let { r.put("required", it) }
+        return r
+    }
+
+    private suspend fun runTool(call: JSONObject) {
+        val id = call.optString("id"); val name = call.optString("name")
+        val args = call.optJSONObject("args") ?: JSONObject()
+        val ex = tools ?: return
+        Coin.set(CoinState.TOOL_EXECUTION)
+        val result: String = try {
+            var out = ex.run(name, args, id, null)
+            val pause = out.pause
+            if (pause != null && pause.kind == "confirm" && pause.pendingAction != null) {
+                // Needs your yes: shown on screen, and a spoken "yes" counts too.
+                val wait = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                approvalAnswer = wait
+                _approval.value = Approval(pause.question, pause.options.firstOrNull() ?: "Yes")
+                val ok = kotlinx.coroutines.withTimeoutOrNull(45_000) { wait.await() } ?: false
+                _approval.value = null; approvalAnswer = null
+                if (ok) {
+                    val pa = pause.pendingAction
+                    out = ex.run(pa.optString("tool", name), pa.optJSONObject("args") ?: args, id, null)
+                    out.content
+                } else "The user did not approve, so nothing was done."
+            } else if (pause != null) "Ask the user directly by voice: ${pause.question}"
+            else out.content
+        } catch (e: Exception) { "Tool error: ${e.message}" }
+        add("nebula", "· ${name.replace('_', ' ')}: " + if (result.length > 80) result.take(80) + "…" else result)
+        val resp = JSONObject().put("functionResponses", JSONArray().put(JSONObject().put("id", id).put("name", name).put("response", JSONObject().put("result", result.take(4000)))))
+        ws?.send(JSONObject().put("toolResponse", resp).toString())
     }
 
     /** What was said stays in the chat as text (the audio and frames are never stored). */

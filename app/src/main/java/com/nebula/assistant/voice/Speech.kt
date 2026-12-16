@@ -89,8 +89,10 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     suspend fun speak(text: String, onLevel: (Float) -> Unit = {}) {
         stopped = false; saying = ""
         if (text.isBlank()) return
-        val engine = prefs.voiceEngine
+        // Nebula's voice: the same natural Gemini voice as Live whenever a Gemini key is set (Groq's Orpheus is the fallback).
+        val engine = if (prefs.geminiKey.isNotBlank() && prefs.voiceEngine == "groq") "gemini" else prefs.voiceEngine
         val ok = when (engine) {
+            "gemini" -> cloud(text, onLevel) { geminiChunk(it) } || cloud(text, onLevel) { groqChunk(it) }
             "groq" -> cloud(text, onLevel) { groqChunk(it) }
             "eleven" -> cloud(text, onLevel) { elevenChunk(it) }
             else -> false
@@ -99,7 +101,7 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     }
 
     private suspend fun cloud(text: String, onLevel: (Float) -> Unit, fetch: suspend (String) -> Pair<ByteArray, String>?): Boolean {
-        val chunks = chunk(text, if (prefs.voiceEngine == "groq") 190 else 900)
+        val chunks = chunk(text, if (prefs.geminiKey.isNotBlank() && prefs.voiceEngine == "groq") 420 else if (prefs.voiceEngine == "groq") 190 else 900)
         // Fetch the next chunk while the current one plays, so there's no gap.
         var next: Pair<ByteArray, String>? = fetch(chunks.first()) ?: return false
         for (i in chunks.indices) {
@@ -135,6 +137,29 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
         } finally {
             onLevel(0f); runCatching { player?.release() }; player = null; f.delete()
         }
+    }
+
+    /** Gemini speech: 24 kHz 16-bit PCM back, wrapped as WAV for the player. */
+    private fun geminiChunk(text: String): Pair<ByteArray, String>? {
+        val key = prefs.geminiKey.trim().ifEmpty { return null }
+        val prompt = "Say this warmly, calmly and naturally, like a friendly person talking, not reading: $text"
+        val body = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text", prompt)))))
+            .put("generationConfig", JSONObject().put("responseModalities", org.json.JSONArray().put("AUDIO"))
+                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.liveVoice)))))
+        val raw = post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent", mapOf("x-goog-api-key" to key), body) ?: return null
+        val part = runCatching {
+            JSONObject(String(raw)).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getJSONObject("inlineData")
+        }.getOrNull() ?: run { lastProblem = "Gemini voice returned no audio."; return null }
+        val pcm = android.util.Base64.decode(part.optString("data"), android.util.Base64.DEFAULT)
+        val rate = Regex("rate=(\\d+)").find(part.optString("mimeType"))?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+        return wav(pcm, rate) to "wav"
+    }
+
+    private fun wav(pcm: ByteArray, rate: Int): ByteArray {
+        val b = java.nio.ByteBuffer.allocate(44 + pcm.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVE".toByteArray()).put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+            .putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size).put(pcm)
+        return b.array()
     }
 
     private fun groqChunk(text: String, retry: Boolean = true): Pair<ByteArray, String>? {

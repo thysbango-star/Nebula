@@ -73,6 +73,21 @@ fun VoiceBlob(level: Float, mic: Float, modifier: Modifier = Modifier) {
     }
 }
 
+/** Live wants to send a message or call: your yes is needed. Say "yes" or tap. */
+@Composable
+fun ApprovalCard(modifier: Modifier = Modifier) {
+    val a by Live.approval.collectAsState()
+    val ap = a ?: return
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xF21E1E22)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp)).padding(16.dp)) {
+        Text(ap.question, color = Color.White, fontSize = 15.sp, lineHeight = 21.sp)
+        Text("Say \u201Cyes\u201D or tap", color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(ap.yes, color = Color.Black, fontSize = 15.sp, modifier = Modifier.clip(CircleShape).background(Color.White).clickable { Live.answer(true) }.padding(horizontal = 20.dp, vertical = 10.dp))
+            Text("Cancel", color = Color.White, fontSize = 15.sp, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).clickable { Live.answer(false) }.padding(horizontal = 20.dp, vertical = 10.dp))
+        }
+    }
+}
+
 /** Floating Live bar over other apps (Gemini-style): what was just said, then share/stop, the voice light, mute, end. */
 @Composable
 fun LiveMiniBar(onOpen: () -> Unit, onShare: () -> Unit) {
@@ -84,6 +99,7 @@ fun LiveMiniBar(onOpen: () -> Unit, onShare: () -> Unit) {
     val last = lines.lastOrNull()?.text?.takeLast(160)
     val none = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        ApprovalCard(Modifier.padding(bottom = 8.dp))
         if (!last.isNullOrBlank()) {
             Text(last, color = Color.White, fontSize = 14.sp, lineHeight = 19.sp, fontStyle = if (lines.last().who.startsWith("you")) FontStyle.Italic else FontStyle.Normal,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xF0141418)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))

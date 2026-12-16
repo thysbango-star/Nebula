@@ -194,6 +194,7 @@ fun LiveScreen(prefs: NebulaPrefs, start: String, conversation: String, onClose:
                 }
             }
 
+            com.nebula.assistant.live.ApprovalCard(Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp))
             // your words in a caption card
             AnimatedVisibility(!youSaid.isNullOrBlank(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Text(youSaid.orEmpty().takeLast(200), color = Color.White.copy(alpha = 0.92f), fontStyle = FontStyle.Italic, fontSize = 15.sp, lineHeight = 21.sp,

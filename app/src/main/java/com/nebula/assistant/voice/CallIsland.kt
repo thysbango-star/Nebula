@@ -56,12 +56,13 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
     val s by VoiceState.session.collectAsState()
     val show = s.active && !s.gaming
     AnimatedVisibility(show,
-        enter = fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.62f, stiffness = 420f), initialScale = 0.72f) + slideInVertically(spring(dampingRatio = 0.8f)) { it / 3 },
-        exit = fadeOut(tween(220)) + scaleOut(tween(240), targetScale = 0.85f) + slideOutVertically(tween(240)) { it / 3 }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+        // Gemini's island grows out of the bottom bar: a quick, calm widen and fade, no bounce.
+        enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.9f, stiffness = 650f), initialScale = 0.86f),
+        exit = fadeOut(tween(180)) + scaleOut(tween(200), targetScale = 0.92f)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
             // Share screen with Live (Gemini shows this chip above the island)
-            AnimatedVisibility(liveReady, enter = fadeIn(tween(300, delayMillis = 700)) + slideInVertically(tween(380, delayMillis = 700)) { it }) {
-                Row(Modifier.padding(bottom = 10.dp).clip(CircleShape).background(Color(0xF2151519)).border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape)
+            AnimatedVisibility(liveReady, enter = fadeIn(tween(260, delayMillis = 600)) + slideInVertically(tween(320, delayMillis = 600)) { it / 2 }) {
+                Row(Modifier.padding(bottom = 10.dp).clip(CircleShape).background(Color(0xFF1E1E22))
                     .clickable { onLive(true) }.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.ScreenShare, null, tint = Color.White, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(8.dp))
@@ -72,12 +73,12 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             val answer = s.reply.takeIf { it.isNotBlank() && (s.phase == VoiceState.Phase.SPEAKING || s.phase == VoiceState.Phase.DONE || s.phase == VoiceState.Phase.ERROR) }
             AnimatedVisibility(answer != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Text(answer.orEmpty(), color = Color.White, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 6, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xF2151519))
-                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 14.dp))
+                    modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color(0xFF1E1E22))
+                        .padding(horizontal = 18.dp, vertical = 16.dp))
             }
             // the island
-            Row(Modifier.fillMaxWidth().height(ISLAND_HEIGHT_DP.dp).shadow(18.dp, CircleShape, ambientColor = Color(0xFF8B7CFF), spotColor = Color(0xFF8B7CFF))
-                .clip(CircleShape).background(Color(0xFF111116)).border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape).padding(horizontal = 8.dp),
+            Row(Modifier.fillMaxWidth().height(ISLAND_HEIGHT_DP.dp).shadow(10.dp, CircleShape)
+                .clip(CircleShape).background(Color(0xFF1E1E22)).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Add, "Open Nebula", tint = Color.White, modifier = Modifier.size(26.dp))
@@ -88,13 +89,13 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
                     s.phase == VoiceState.Phase.LISTENING -> if (s.followUp) "Listening…" else "Ask Nebula"
                     else -> "Ask Nebula"
                 }
-                Text(words, color = if (words == "Ask Nebula") Color.White else Color.White.copy(alpha = 0.92f), fontSize = 18.sp, maxLines = 1,
+                Text(words, color = Color.White, fontSize = 17.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 2.dp))
                 val listening = s.phase == VoiceState.Phase.LISTENING
                 val ring by animateFloatAsState(if (listening) 1f + s.level.coerceIn(0f, 1f) * 0.35f else 1f, spring(dampingRatio = 0.6f), label = "ring")
                 Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                    if (listening) Box(Modifier.size((44 * ring).dp).clip(CircleShape).background(Color(0xFF3D7BFF).copy(alpha = 0.25f)))
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(if (listening) Color(0xFF3D7BFF) else Color.White.copy(alpha = 0.12f))
+                    if (listening) Box(Modifier.size((40 * ring).dp).clip(CircleShape).background(Color(0xFF3D63DD).copy(alpha = 0.3f)))
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(if (listening) Color(0xFF3D63DD) else Color.White.copy(alpha = 0.12f))
                         .clickable { if (listening) VoiceState.onStop?.invoke() else VoiceState.onAgain?.invoke() }, contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Mic, if (listening) "Stop" else "Ask again", tint = Color.White, modifier = Modifier.size(22.dp))
                     }

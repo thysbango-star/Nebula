@@ -110,6 +110,15 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                     input = Interrupt.followUp(kind, heard, cutOn, prefs.interruptAck)
                     Interrupt.state = Interrupt.State.RESUMING
                 }
+                // COIN: a goodbye or a thank-you closes the conversation like a person would, instantly, no AI round trip.
+                if (com.nebula.assistant.rovian.Coin.isGoodbye(input) || com.nebula.assistant.rovian.Coin.isThanks(input)) {
+                    val bye = com.nebula.assistant.rovian.Coin.closing(input)
+                    com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.SESSION_ENDED)
+                    VoiceState.update { it.copy(phase = VoiceState.Phase.SPEAKING, reply = bye) }
+                    if (prefs.speakReplies) speaker.speak(bye) { VoiceState.level(it) }
+                    VoiceState.update { it.copy(phase = VoiceState.Phase.DONE, level = 0f) }
+                    quietEnd = true; break
+                }
                 val reply = brain.respond(input)
                 VoiceState.update { it.copy(phase = VoiceState.Phase.SPEAKING, reply = reply.text, sources = reply.sources, taskId = reply.taskId) }
                 if (prefs.speakReplies) {
