@@ -64,6 +64,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
     private var view: ComposeView? = null
     private var lp: WindowManager.LayoutParams? = null
     private var glowView: ComposeView? = null
+    private var liveView: ComposeView? = null
     private var clickView: ComposeView? = null
     private var clickTouchable: Boolean? = null
     private val owner = OverlayOwner()
@@ -129,6 +130,20 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         glowView = compose { GlowOverlay() }.also { v -> v.visibility = View.GONE; glowLp = gp; runCatching { wm.addView(v, gp) } }
         val kp = fullScreen(false).apply { title = "R3cket points" }
         clickView = compose { ClickerOverlay(service) }.also { v -> v.visibility = View.GONE; clickLp = kp; runCatching { wm.addView(v, kp) } }
+        // Nebula Live minimised: a floating bar near the bottom, above other apps (touchable, sized to itself).
+        val lp2 = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.BOTTOM; y = dp(64f); title = "Nebula Live"
+        }
+        liveView = compose {
+            com.nebula.assistant.live.LiveMiniBar(onOpen = { openApp(null, null) }, onShare = {
+                service.startActivity(Intent(service, com.nebula.assistant.live.LiveScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            })
+        }.also { v -> v.visibility = View.GONE; runCatching { wm.addView(v, lp2) } }
+        scope.launch {
+            combine(com.nebula.assistant.live.Live.phase, com.nebula.assistant.live.Live.minimized) { ph, m -> m && ph != com.nebula.assistant.live.Live.Phase.OFF && ph != com.nebula.assistant.live.Live.Phase.ERROR }
+                .collect { show -> liveView?.visibility = if (show) View.VISIBLE else View.GONE }
+        }
         val cv = compose { NotchUi(this@NotchController) }
         val p = WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -260,8 +275,8 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         runCatching { service.contentResolver.unregisterContentObserver(volumeObserver) }
         runCatching { service.unregisterReceiver(screenReceiver) }
         runCatching { service.getSharedPreferences("nebula", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefListener) }
-        listOfNotNull(view, glowView, clickView).forEach { runCatching { wm.removeView(it) } }
-        view = null; glowView = null; clickView = null; lp = null
+        listOfNotNull(view, glowView, clickView, liveView).forEach { runCatching { wm.removeView(it) } }
+        view = null; glowView = null; clickView = null; liveView = null; lp = null
         owner.stop()
     }
 

@@ -1,6 +1,16 @@
 package com.nebula.assistant.ui.app
 
 import android.Manifest
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.animation.core.animateFloat
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -78,83 +88,134 @@ import com.nebula.assistant.rovian.CoinState
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
-/** Nebula Live: one continuous conversation by voice, with the camera or the screen when you switch them on. */
+/**
+ * Nebula Live, following Gemini Live's rules: black, calm, the conversation is the interface.
+ *  - Nebula's words large at the top; yours in a caption card above the controls.
+ *  - A glow of Nebula's gradient rises from the bottom and breathes with the voices.
+ *  - One control bar: + photo, camera, the voice light, mute, end. "Share screen with Live" sits above it.
+ *  - The chevron minimises: Live keeps going and a floating bar takes over on top of other apps.
+ */
 @Composable
 fun LiveScreen(prefs: NebulaPrefs, start: String, conversation: String, onClose: () -> Unit, onSettings: () -> Unit) {
-    val p = Pal
     val ctx = LocalContext.current
     val phase by Live.phase.collectAsState()
     val lines by Live.lines.collectAsState()
     val level by Live.level.collectAsState()
+    val mic by Live.mic.collectAsState()
     val muted by Live.muted.collectAsState()
     val source by Live.source.collectAsState()
     val error by Live.error.collectAsState()
     val coin by Coin.state.collectAsState()
     var front by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val has = { perm: String -> ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED }
 
     val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) Live.setSource(Live.Source.CAMERA) }
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok && Live.available(prefs)) Live.start(ctx, conversation) }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val src = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching
+                val k = 1024f / maxOf(src.width, src.height)
+                val bmp = if (k < 1f) Bitmap.createScaledBitmap(src, (src.width * k).toInt(), (src.height * k).toInt(), true) else src
+                Live.sendImage(ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray())
+            }
+        }
+    }
     fun camera() { if (source == Live.Source.CAMERA) Live.setSource(Live.Source.NONE) else if (has(Manifest.permission.CAMERA)) Live.setSource(Live.Source.CAMERA) else camPerm.launch(Manifest.permission.CAMERA) }
     fun screen() { if (source == Live.Source.SCREEN) Live.setSource(Live.Source.NONE) else ctx.startActivity(Intent(ctx, LiveScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     fun end() { Live.stop(); onClose() }
+    fun minimise() { if (Live.active) onClose() else end() }
 
     LaunchedEffect(Unit) {
-        if (!Live.available(prefs)) return@LaunchedEffect
+        Live.setMinimized(false)
+        if (!Live.available(prefs) || Live.active) return@LaunchedEffect
         if (has(Manifest.permission.RECORD_AUDIO)) Live.start(ctx, conversation) else micPerm.launch(Manifest.permission.RECORD_AUDIO)
         when (start) { "camera" -> camera(); "screen" -> screen() }
     }
-    androidx.activity.compose.BackHandler { end() }
-
-    Backdrop(Modifier.fillMaxSize(), aurora = true, dim = 0.3f) {
-        if (source == Live.Source.CAMERA) {
-            CameraFeed(front, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
+    // Leaving the app (home, another app, screen sharing) hands over to the floating bar; coming back takes it away.
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP && Live.active) Live.setMinimized(true)
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) Live.setMinimized(false)
         }
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            // top: what's being shared, always visible
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Live", style = MaterialTheme.typography.titleLarge, color = if (source == Live.Source.CAMERA) Color.White else p.text)
-                Spacer(Modifier.width(10.dp))
-                val badge = when { source == Live.Source.CAMERA -> "Camera on"; source == Live.Source.SCREEN -> "Sharing screen"; muted -> "Muted"; else -> null }
-                if (badge != null) Row(Modifier.clip(CircleShape).background(Color(0xFFE5484D).copy(alpha = 0.9f)).padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White)); Spacer(Modifier.width(6.dp))
-                    Text(badge, style = MaterialTheme.typography.labelMedium, color = Color.White)
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs); if (Live.active) Live.setMinimized(true) }
+    }
+    androidx.activity.compose.BackHandler { minimise() }
+
+    val cam = source == Live.Source.CAMERA
+    val nebulaSaid = lines.lastOrNull { it.who.startsWith("nebula") }?.text
+    val youSaid = lines.lastOrNull()?.takeIf { it.who.startsWith("you") }?.text
+    val first = prefs.userName.trim().substringBefore(' ').ifBlank { "there" }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (cam) {
+            CameraFeed(front, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.8f)))))
+        } else BottomGlow(level, if (muted) 0f else mic, Modifier.fillMaxSize())
+
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            // header: minimise · status pill · flip
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundIcon(Icons.Rounded.KeyboardArrowDown, "Minimise") { minimise() }
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val on = cam || source == Live.Source.SCREEN
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (on) Color(0xFFE5484D) else if (phase == Live.Phase.LIVE) Color(0xFF34C17B) else Color.White.copy(alpha = 0.5f)))
+                    Spacer(Modifier.width(8.dp))
+                    Text(when {
+                        phase == Live.Phase.CONNECTING -> "Connecting"; phase == Live.Phase.RECONNECTING -> "Reconnecting"
+                        cam -> "Live · Camera on"; source == Live.Source.SCREEN -> "Live · Sharing screen"; muted -> "Live · Muted"
+                        else -> "Live · " + statusOf(coin)
+                    }, style = MaterialTheme.typography.labelLarge, color = Color.White)
                 }
                 Spacer(Modifier.weight(1f))
-                Text(when (phase) { Live.Phase.CONNECTING -> "Connecting…"; Live.Phase.RECONNECTING -> "Reconnecting…"; Live.Phase.LIVE -> statusOf(coin); else -> "" },
-                    style = MaterialTheme.typography.labelMedium, color = if (source == Live.Source.CAMERA) Color.White.copy(alpha = 0.8f) else p.dim)
+                if (cam) RoundIcon(Icons.Rounded.Cameraswitch, "Flip camera") { front = !front } else Spacer(Modifier.size(44.dp))
             }
 
-            Spacer(Modifier.weight(1f))
-            when {
-                !Live.available(prefs) -> Notice("Nebula Live needs a Gemini key", "Live talks with Google's Gemini Live model. Add your Gemini API key in Settings › Rovian Intelligence.", "Open Settings") { onClose(); onSettings() }
-                phase == Live.Phase.ERROR -> Notice("Live stopped", error, "Settings") { Live.stop(); onClose(); onSettings() }
-                else -> {
-                    val last = lines.lastOrNull()
-                    AnimatedContent(last?.text?.takeLast(220) ?: "", transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "said") { said ->
-                        val mine = last?.who?.removePrefix("")?.startsWith("you") == true
-                        Text(buildAnnotatedString {
-                            if (said.isBlank()) { withStyle(SpanStyle(color = p.dim)) { append("Go ahead, ") }; withStyle(SpanStyle(fontStyle = FontStyle.Italic, fontFamily = Accent)) { append("I'm listening") } }
-                            else if (mine) { val cut = (said.length * 0.6f).toInt().coerceAtLeast(1); append(said.substring(0, cut)); withStyle(SpanStyle(fontStyle = FontStyle.Italic, fontFamily = Accent, color = p.dim)) { append(said.substring(cut)) } }
-                            else append(said)
-                        }, color = if (source == Live.Source.CAMERA) Color.White else p.text, textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.displaySmall.copy(fontSize = if (mine || said.isBlank()) 30.sp else 22.sp, lineHeight = if (mine || said.isBlank()) 37.sp else 30.sp),
-                            modifier = Modifier.padding(horizontal = 28.dp))
+            // Nebula's words, large, at the top
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
+                when {
+                    !Live.available(prefs) -> Notice("Nebula Live needs a Gemini key", "Live talks with Google's Gemini Live model. Add your Gemini API key in Settings › Rovian Intelligence.", "Open Settings", Modifier.align(Alignment.Center)) { onClose(); onSettings() }
+                    phase == Live.Phase.ERROR -> Notice("Live stopped", error, "Settings", Modifier.align(Alignment.Center)) { Live.stop(); onClose(); onSettings() }
+                    nebulaSaid.isNullOrBlank() && youSaid.isNullOrBlank() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                        NebulaOrb(34.dp, state = coin)
+                        Spacer(Modifier.height(14.dp))
+                        Text("Your move, $first!", color = Color.White, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp), textAlign = TextAlign.Center)
+                        Text(if (phase == Live.Phase.LIVE) "Just start talking" else "Connecting to Nebula…", color = Color.White.copy(alpha = 0.55f),
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    else -> AnimatedContent(nebulaSaid.orEmpty().takeLast(320), transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "said",
+                        modifier = Modifier.padding(top = 18.dp)) { said ->
+                        Text(said, color = Color.White, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 31.sp, fontWeight = FontWeight.Normal))
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            if (source != Live.Source.CAMERA) NebulaOrb(150.dp, state = if (phase == Live.Phase.LIVE) coin else CoinState.THINKING, level = level)
-            Spacer(Modifier.height(28.dp))
-            Row(Modifier.padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                LiveButton(Icons.Rounded.PhotoCamera, "Camera", source == Live.Source.CAMERA) { camera() }
-                if (source == Live.Source.CAMERA) LiveButton(Icons.Rounded.Cameraswitch, "Flip", false) { front = !front }
-                LiveButton(if (source == Live.Source.SCREEN) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare, "Screen", source == Live.Source.SCREEN) { screen() }
-                LiveButton(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (muted) "Unmute" else "Mute", muted) { Live.setMuted(!muted) }
-                Box(Modifier.size(62.dp).clip(CircleShape).background(Color(0xFFE5484D)).pressable(::end), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Close, "End", tint = Color.White, modifier = Modifier.size(28.dp))
+
+            // your words in a caption card
+            AnimatedVisibility(!youSaid.isNullOrBlank(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                Text(youSaid.orEmpty().takeLast(200), color = Color.White.copy(alpha = 0.92f), fontStyle = FontStyle.Italic, fontSize = 15.sp, lineHeight = 21.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xE6151519)).border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 12.dp))
+            }
+            if (source != Live.Source.SCREEN && Live.available(prefs)) Row(Modifier.padding(start = 14.dp, bottom = 10.dp).clip(CircleShape).background(Color(0xE6151519))
+                .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape).pressable({ screen() }).padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.ScreenShare, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Share screen with Live", style = MaterialTheme.typography.labelLarge, color = Color.White)
+            }
+
+            // the control bar
+            Row(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp).fillMaxWidth().clip(CircleShape).background(Color(0xE6151519))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape).padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BarBtn(Icons.Rounded.Add, "Show a photo", false) { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                BarBtn(Icons.Rounded.Videocam, "Camera", cam) { camera() }
+                com.nebula.assistant.live.VoiceBlob(level, if (muted) 0f else mic, Modifier.weight(1f).height(48.dp))
+                BarBtn(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (muted) "Unmute" else "Mute", muted) { Live.setMuted(!muted) }
+                Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFE5484D)).pressable(::end), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Close, "End Live", tint = Color.White, modifier = Modifier.size(24.dp))
                 }
             }
         }
@@ -162,24 +223,47 @@ fun LiveScreen(prefs: NebulaPrefs, start: String, conversation: String, onClose:
 }
 
 private fun statusOf(c: CoinState) = when (c) {
-    CoinState.RESPONDING -> "Speaking"; CoinState.THINKING, CoinState.TOOL_EXECUTION -> "Thinking"; CoinState.INTERRUPTED -> "Listening"; else -> "Listening"
+    CoinState.RESPONDING -> "Speaking"; CoinState.THINKING, CoinState.TOOL_EXECUTION -> "Thinking"; else -> "Listening"
 }
 
+/** Nebula's gradient rising from the bottom of the black screen, breathing with the voices. */
 @Composable
-private fun LiveButton(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    val p = Pal
-    Box(Modifier.size(54.dp).clip(CircleShape).background(if (on) Color.White else p.glass).border(1.dp, p.glassEdge, CircleShape).pressable(onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = if (on) Color.Black else p.text, modifier = Modifier.size(24.dp))
+private fun BottomGlow(level: Float, mic: Float, modifier: Modifier) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "glow")
+    val k by t.animateFloat(0f, 6.2832f, androidx.compose.animation.core.infiniteRepeatable(tween(9000, easing = androidx.compose.animation.core.LinearEasing)), label = "k")
+    val lv by androidx.compose.animation.core.animateFloatAsState(maxOf(level, mic * 0.7f), androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 200f), label = "lv")
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val rise = 0.34f + lv * 0.12f
+        com.nebula.assistant.live.LiveColors.forEachIndexed { i, c ->
+            val x = w * (0.1f + i * 0.2f) + kotlin.math.sin(k + i * 1.7f) * w * 0.08f
+            val r = w * (0.62f + lv * 0.25f)
+            val o = androidx.compose.ui.geometry.Offset(x, h * (1.12f - rise + 0.3f))
+            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.55f), c.copy(alpha = 0.18f), Color.Transparent), o, r), r, o)
+        }
     }
 }
 
 @Composable
-private fun Notice(title: String, text: String, action: String, onAction: () -> Unit) {
-    val p = Pal
-    Column(Modifier.padding(horizontal = 24.dp).clip(RoundedCornerShape(26.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(26.dp)).padding(20.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = p.dim, modifier = Modifier.padding(top = 6.dp))
-        Text(action, style = MaterialTheme.typography.labelLarge, color = p.flame, modifier = Modifier.padding(top = 14.dp).clip(CircleShape).pressable(onAction).padding(vertical = 6.dp))
+private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).pressable(onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun BarBtn(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(48.dp).clip(CircleShape).background(if (on) Color.White else Color.White.copy(alpha = 0.1f)).pressable(onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = if (on) Color.Black else Color.White, modifier = Modifier.size(23.dp))
+    }
+}
+
+@Composable
+private fun Notice(title: String, text: String, action: String, modifier: Modifier, onAction: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(26.dp)).background(Color(0xFF151519)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp)).padding(20.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(top = 6.dp))
+        Text(action, style = MaterialTheme.typography.labelLarge, color = Color(0xFF9CC6F6), modifier = Modifier.padding(top = 14.dp).clip(CircleShape).pressable(onAction).padding(vertical = 6.dp))
     }
 }
 

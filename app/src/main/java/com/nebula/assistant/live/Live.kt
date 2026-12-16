@@ -64,6 +64,10 @@ object Live {
     private val _source = MutableStateFlow(Source.NONE); val source: StateFlow<Source> = _source.asStateFlow()
     private val _error = MutableStateFlow(""); val error: StateFlow<String> = _error.asStateFlow()
     private val _framesSent = MutableStateFlow(0); val framesSent: StateFlow<Int> = _framesSent.asStateFlow()
+    /** Live is running but its screen isn't showing (you went to another app): the floating bar takes over. */
+    private val _minimized = MutableStateFlow(false); val minimized: StateFlow<Boolean> = _minimized.asStateFlow()
+    fun setMinimized(m: Boolean) { _minimized.value = m }
+    val active: Boolean get() = _phase.value == Phase.LIVE || _phase.value == Phase.CONNECTING || _phase.value == Phase.RECONNECTING
 
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -103,7 +107,7 @@ object Live {
         micJob?.cancel(); micJob = null
         playing = false; audio.clear(); player?.interrupt(); player = null
         runCatching { track?.pause(); track?.flush(); track?.release() }; track = null
-        _source.value = Source.NONE; _level.value = 0f; _mic.value = 0f
+        _source.value = Source.NONE; _level.value = 0f; _mic.value = 0f; _minimized.value = false
         app?.let { it.stopService(Intent(it, LiveService::class.java)) }
         saveTranscript()
         Coin.set(CoinState.SESSION_ENDED)
@@ -118,6 +122,15 @@ object Live {
         if (!ready || _source.value != from) return
         val msg = JSONObject().put("realtimeInput", JSONObject().put("video", JSONObject().put("mimeType", "image/jpeg").put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))))
         if (ws?.send(msg.toString()) == true) _framesSent.value++
+    }
+
+    /** One picture you chose to show Nebula (from your photos), outside the camera/screen stream. */
+    fun sendImage(jpeg: ByteArray) {
+        if (!ready) return
+        add("you", "[shared a photo]")
+        ws?.send(JSONObject().put("realtimeInput", JSONObject().put("video", JSONObject().put("mimeType", "image/jpeg").put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP)))).toString())
+        ws?.send(JSONObject().put("clientContent", JSONObject().put("turns", JSONArray().put(JSONObject().put("role", "user")
+            .put("parts", JSONArray().put(JSONObject().put("text", "I'm showing you this photo. Have a look.")))).put("turnComplete", true)).toString())
     }
 
     fun sendText(text: String) {

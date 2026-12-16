@@ -145,7 +145,9 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
     val dim by androidx.compose.animation.core.animateFloatAsState(if (inThread) 0.5f else 0f, tween(700), label = "dim")
     OnAurora { Backdrop(Modifier.fillMaxSize(), aurora = true, dim = dim) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Header(prefs.userName, mode, inThread, onMode = { mode = it; prefs.intelMode = it }, onMenu = { overlay = "drawer" }, onNew = { convId = null },
+            val livePhase by com.nebula.assistant.live.Live.phase.collectAsState()
+            val liveOn = livePhase == com.nebula.assistant.live.Live.Phase.LIVE || livePhase == com.nebula.assistant.live.Live.Phase.RECONNECTING
+            Header(prefs.userName, mode, inThread, liveOn, onLive = { overlay = "live" }, onMode = { mode = it; prefs.intelMode = it }, onMenu = { overlay = "drawer" }, onNew = { convId = null },
                 badge = tasks.count { it.status == TaskStatus.REQUIRES_INPUT })
             SupportBanners()
             Box(Modifier.weight(1f)) {
@@ -232,7 +234,7 @@ fun GlassIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Header(name: String, mode: String, inThread: Boolean, onMode: (String) -> Unit, onMenu: () -> Unit, onNew: () -> Unit, badge: Int) {
+private fun Header(name: String, mode: String, inThread: Boolean, liveOn: Boolean, onLive: () -> Unit, onMode: (String) -> Unit, onMenu: () -> Unit, onNew: () -> Unit, badge: Int) {
     val p = Pal
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -245,6 +247,14 @@ private fun Header(name: String, mode: String, inThread: Boolean, onMode: (Strin
             if (badge > 0) Box(Modifier.align(Alignment.TopEnd).size(12.dp).clip(CircleShape).background(p.warn).border(2.dp, androidx.compose.ui.graphics.Color.White, CircleShape))
         }
         Spacer(Modifier.weight(1f))
+        if (liveOn) {
+            Row(Modifier.clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFFE5484D)).pressable(onLive).padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.White)); Spacer(Modifier.width(7.dp))
+                Text("Live", style = MaterialTheme.typography.labelLarge, color = androidx.compose.ui.graphics.Color.White)
+            }
+            Spacer(Modifier.width(10.dp))
+        }
         if (inThread) { GlassIcon(Icons.Rounded.Edit, "New chat", onNew); Spacer(Modifier.width(10.dp)) }
         Box {
             Row(Modifier.clip(CircleShape).background(p.glass).border(1.dp, p.glassEdge, CircleShape).pressable({ open = true })

@@ -28,39 +28,43 @@ import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.sin
 
-private val Blue = Color(0xFF4D8DFF)
-private val Violet = Color(0xFFA55CFF)
-private val Pink = Color(0xFFFF5FA8)
-private val Amber = Color(0xFFFFB443)
-private val Cyan = Color(0xFF4FE3FF)
-private val Mint = Color(0xFF5CF0B0)
-private val RimColors = listOf(Blue, Violet, Pink, Amber, Cyan, Blue)
+private val Blue = Color(0xFF3D7BFF)
+private val Violet = Color(0xFF9B6BFF)
+private val Pink = Color(0xFFFF4F8B)
+private val Amber = Color(0xFFFFC247)
+private val Cyan = Color(0xFF46C7FF)
+private val Mint = Color(0xFF3DDC97)
+private val Orange = Color(0xFFFF7A3D)
+/** Head of the light first, tail (nearest the notch) last: the notch splits into these as it pours round. */
+private val Bands = listOf(Blue, Cyan, Mint, Amber, Orange, Pink, Violet)
 
 /**
- * "Hey Nebula" light — Siri's edge glow + Gemini's bloom, born from the Notch:
- *  1. two streams of light pour out of the island and race down both edges of the screen,
- *  2. they meet at the bottom and the whole edge becomes a flowing, voice-reactive rim (Siri),
- *  3. a soft colour bloom rises from the bottom edge (Gemini), and a halo links back to the island.
- * When Nebula closes, the light draws back into the Notch. Never touchable.
+ * "Hey Nebula" light, Gemini-style, born from the Notch:
+ *  1. the notch splits into bands of colour that pour down both edges of the screen, head first in blue,
+ *  2. they meet at the bottom, where the light is widest and brightest; up the sides it softens,
+ *  3. it breathes with your voice, the colours drifting slowly along the edge,
+ *  4. when Nebula closes, the light drains down off the bottom of the screen. Never touchable.
  */
 @Composable
 fun GlowOverlay() {
     val s by VoiceState.session.collectAsState()
     var t by remember { mutableFloatStateOf(0f) }
-    val pour = remember { Animatable(0f) }      // 0 = inside the notch, 1 = all the way round
+    val pour = remember { Animatable(0f) }      // 0 = inside the notch, 1 = reached the bottom
+    val drain = remember { Animatable(0f) }     // 0 = full edge, 1 = drained off the bottom
     val presence = remember { Animatable(0f) }
 
     LaunchedEffect(s.active) {
         if (s.active) {
             val start = withFrameNanos { it }
-            launch { presence.animateTo(1f, tween(200)) }
-            launch { pour.snapTo(0f); pour.animateTo(1f, tween(760, easing = FastOutSlowInEasing)) }
+            drain.snapTo(0f)
+            launch { presence.animateTo(1f, tween(160)) }
+            launch { pour.snapTo(0f); pour.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
             while (true) withFrameNanos { t = (it - start) / 1e9f }
         } else if (presence.value > 0f) {
             val start = withFrameNanos { it } - (t * 1e9f).toLong()
             launch { while (true) withFrameNanos { t = (it - start) / 1e9f } }
-            launch { pour.animateTo(0f, tween(480, easing = FastOutSlowInEasing)) }
-            presence.animateTo(0f, tween(560))
+            launch { drain.animateTo(1f, tween(620, easing = FastOutSlowInEasing)) }
+            presence.animateTo(0f, tween(760))
             coroutineContext.cancelChildren()
         }
     }
@@ -83,55 +87,61 @@ fun GlowOverlay() {
         smooth[0] += (target - smooth[0]) * 0.2f
         val lv = smooth[0]
 
-        // Screen-edge path that starts and ends at the notch (top centre), clockwise.
         if (sizeKey[0] != size.width || sizeKey[1] != size.height) {
             sizeKey[0] = size.width; sizeKey[1] = size.height
-            buildEdge(path, size.width, size.height, 46.dp.toPx(), 1.5.dp.toPx())
+            buildEdge(path, size.width, size.height, 46.dp.toPx(), 0f)
             measure.setPath(path, false)
         }
         val total = measure.length
-        val p = pour.value
-        val speed = if (s.phase == VoiceState.Phase.THINKING) 160f else 55f
-        val spin = (t * speed) % 360f
-        val c = Offset(size.width / 2, size.height / 2)
-        val sweep = Brush.sweepGradient(flowing(spin / 360f), c) // colours flow round; the rim itself stays put
+        val half = total / 2f
+        val head = half * pour.value                      // how far the light has poured from the notch
+        val tail = half * drain.value                     // on closing, the top of the light slides down
+        val settled = pour.value
+        val drift = if (s.phase == VoiceState.Phase.THINKING) t * 0.45f else t * 0.08f
 
-        // Gemini bloom from the bottom edge (arrives as the streams meet there).
-        bloom(a * (p * 1.4f - 0.4f).coerceIn(0f, 1f), lv, t)
-        // Halo where the light comes from: the island.
-        val notch = Offset(size.width / 2, 20.dp.toPx())
-        val halo = 150.dp.toPx() * (0.8f + 0.3f * lv)
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.30f * a), Amber.copy(alpha = 0.16f * a), Color.Transparent), notch, halo), halo, notch)
+        // Bottom bloom: arrives as the two streams meet, breathes with the voice.
+        bloom(a * (settled * 1.6f - 0.6f).coerceIn(0f, 1f) * (1f - drain.value * 0.6f), lv, t)
 
-        // Siri rim: two streams from the notch; once round, the full edge flows.
-        seg.reset()
-        val half = total / 2f * p
-        measure.getSegment(0f, half, seg, true)
-        measure.getSegment(total - half, total, seg, true)
-        val pulse = 1f + 0.9f * lv
-        listOf(44.dp to 0.05f, 24.dp to 0.11f, 11.dp to 0.24f, 5.dp to 0.5f, 2.dp to 0.8f).forEach { (w, al) ->
-            drawPath(seg, sweep, alpha = al * a, style = Stroke(w.toPx() * pulse, cap = StrokeCap.Round))
-        }
-        drawPath(seg, Color.White.copy(alpha = 0.55f * a), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
-        // Bright heads of the two streams while they travel.
-        if (p in 0.02f..0.98f) {
-            val pos1 = measure.getPosition(half); val pos2 = measure.getPosition(total - half)
-            for (pt in listOf(pos1, pos2)) {
-                val r = 34.dp.toPx()
-                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f * a), Cyan.copy(alpha = 0.35f * a), Color.Transparent), pt, r), r, pt)
+        // The two streams, drawn piece by piece so each part of the edge has its own colour band.
+        val pieces = 18
+        if (head > tail + 1f) for (side in 0..1) {
+            for (k in 0 until pieces) {
+                val f0 = k / pieces.toFloat(); val f1 = (k + 1) / pieces.toFloat()
+                var s0 = tail + (head - tail) * f0; var s1 = tail + (head - tail) * f1 + 1f
+                if (side == 1) { val a0 = total - s1; val a1 = total - s0; s0 = a0; s1 = a1 }
+                seg.reset(); measure.getSegment(s0.coerceAtLeast(0f), s1.coerceAtMost(total), seg, true)
+                // colour: head (f=1) is blue, towards the notch it runs through the bands; slowly drifting
+                val colour = band((1f - (f0 + f1) / 2f) + drift)
+                // the bottom of the screen is where the light gathers: wider and brighter low, softer high
+                val along = ((s0 + s1) / 2f).let { if (side == 1) total - it else it } / half // 0 top .. 1 bottom
+                val low = (0.35f + 0.65f * along * along) * (1f - (1f - settled) * 0.4f)
+                val swell = 1f + 0.9f * lv
+                listOf(64.dp to 0.05f, 34.dp to 0.1f, 16.dp to 0.2f, 7.dp to 0.42f, 2.5.dp to 0.75f).forEach { (w, al) ->
+                    drawPath(seg, colour, alpha = (al * a * low).coerceIn(0f, 1f), style = Stroke(w.toPx() * swell * (0.6f + 0.6f * low), cap = StrokeCap.Butt))
+                }
             }
+        }
+        // Bright heads while the light is still pouring, and a flash where they meet at the bottom.
+        if (pour.value in 0.02f..0.985f) {
+            for (pt in listOf(measure.getPosition(head), measure.getPosition(total - head))) {
+                val r = 40.dp.toPx()
+                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.85f * a), Blue.copy(alpha = 0.35f * a), Color.Transparent), pt, r), r, pt)
+            }
+        }
+        val meet = ((pour.value - 0.9f) / 0.1f).coerceIn(0f, 1f) * (1f - ((t - 0.95f) / 0.5f).coerceIn(0f, 1f))
+        if (meet > 0.01f && drain.value == 0f) {
+            val c = Offset(size.width / 2, size.height); val r = size.width * 0.45f
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.45f * meet * a), Cyan.copy(alpha = 0.2f * meet * a), Color.Transparent), c, r), r, c)
         }
     }
 }
 
-/** The rim palette shifted round by [phase] (0..1), sampled smoothly so it loops without a seam. */
-private fun flowing(phase: Float): List<Color> {
-    val n = RimColors.size - 1 // last colour repeats the first
-    return List(13) { i ->
-        val x = ((i / 12f + phase) % 1f) * n
-        val k = x.toInt().coerceAtMost(n - 1); val f = x - k
-        androidx.compose.ui.graphics.lerp(RimColors[k], RimColors[k + 1], f)
-    }
+/** A colour from the bands, sampled smoothly; x wraps so the drift loops without a seam. */
+private fun band(x: Float): Color {
+    val n = Bands.size
+    val v = ((x % 1f) + 1f) % 1f * n
+    val k = v.toInt().coerceIn(0, n - 1); val f = v - k
+    return androidx.compose.ui.graphics.lerp(Bands[k], Bands[(k + 1) % n], f)
 }
 
 /** Rounded-rectangle screen edge as one path, starting at the top centre and going clockwise back to it. */
@@ -156,9 +166,9 @@ private fun DrawScope.bloom(k: Float, lv: Float, t: Float) {
         drawCircle(Brush.radialGradient(listOf(c.copy(alpha = al * k), c.copy(alpha = al * k * 0.3f), Color.Transparent), Offset(x, y), rr), rr, Offset(x, y))
     }
     val d = sin(t * 0.8f) * w * 0.07f
-    blob(Blue, w * 0.22f + d, h * 1.04f, min(w, h) * 0.62f, 0.55f)
-    blob(Violet, w * 0.5f - d, h * 1.08f, min(w, h) * 0.66f, 0.5f)
-    blob(Pink, w * 0.8f + d, h * 1.04f, min(w, h) * 0.58f, 0.5f)
-    blob(Amber, w * 0.55f + d * 0.5f, h * 1.12f, min(w, h) * 0.4f, 0.45f)
-    blob(Mint, w * 0.05f, h * 1.0f, min(w, h) * 0.35f, 0.25f)
+    blob(Blue, w * 0.18f + d, h * 1.05f, min(w, h) * 0.6f, 0.5f)
+    blob(Mint, w * 0.4f - d, h * 1.08f, min(w, h) * 0.5f, 0.32f)
+    blob(Amber, w * 0.6f + d * 0.5f, h * 1.1f, min(w, h) * 0.5f, 0.38f)
+    blob(Pink, w * 0.82f - d, h * 1.05f, min(w, h) * 0.56f, 0.42f)
+    blob(Violet, w * 0.5f, h * 1.14f, min(w, h) * 0.7f, 0.4f)
 }
