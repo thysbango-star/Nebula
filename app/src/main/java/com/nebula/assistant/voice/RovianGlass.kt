@@ -43,7 +43,7 @@ class GlassPalette(
 val GlassStyle.palette: GlassPalette get() = when (this) {
     GlassStyle.OBSIDIAN -> GlassPalette(
         clearTop = Color(0x85161A30), clearBottom = Color(0xB30A0C1A),
-        solidTop = Color(0xE61A1E34), solidBottom = Color(0xF5090B17),
+        solidTop = Color(0xF21A1E34), solidBottom = Color(0xFA090B17),
         fields = listOf(Color(0xFF2F6BFF), Color(0xFF1F3FD6), Color(0xFF3FD8FF), Color(0xFF7B5CFF), Color(0xFF2F6BFF)),
         fieldStrength = 1f, additive = true,
         pool = Color(0xFF3FD8FF), poolHi = Color(0xFFE6FBFF), poolStrength = 1f,
@@ -55,7 +55,7 @@ val GlassStyle.palette: GlassPalette get() = when (this) {
     )
     GlassStyle.PEARL -> GlassPalette(
         clearTop = Color(0xB3FFFFFF), clearBottom = Color(0xC7EEF1F7),
-        solidTop = Color(0xF5FAFBFD), solidBottom = Color(0xFAE6E9F0),
+        solidTop = Color(0xFAFAFBFD), solidBottom = Color(0xFCE6E9F0),
         fields = listOf(Color(0xFF9DB8FF), Color(0xFFC3D2F2), Color(0xFF9FE6F7), Color(0xFFD6C8FF), Color(0xFFB4C9FF)),
         fieldStrength = 0.55f, additive = false,
         pool = Color(0xFFBFEFFF), poolHi = Color(0xFFFFFFFF), poolStrength = 0.9f,
@@ -67,7 +67,7 @@ val GlassStyle.palette: GlassPalette get() = when (this) {
     )
     GlassStyle.AURORA -> GlassPalette(
         clearTop = Color(0x851A1230), clearBottom = Color(0xB30C0820),
-        solidTop = Color(0xE61E1636), solidBottom = Color(0xF50B0819),
+        solidTop = Color(0xF21E1636), solidBottom = Color(0xFA0B0819),
         fields = listOf(Color(0xFF8A5CFF), Color(0xFF4B3BFF), Color(0xFFD45CFF), Color(0xFF3F7BFF), Color(0xFF5FD0FF)),
         fieldStrength = 0.95f, additive = true,
         pool = Color(0xFFC79BFF), poolHi = Color(0xFFF6EEFF), poolStrength = 0.95f,
@@ -79,7 +79,7 @@ val GlassStyle.palette: GlassPalette get() = when (this) {
     )
     GlassStyle.MATTED -> GlassPalette(
         clearTop = Color(0x992A2B30), clearBottom = Color(0xC717181B),
-        solidTop = Color(0xF02C2D32), solidBottom = Color(0xF816171A),
+        solidTop = Color(0xF52C2D32), solidBottom = Color(0xFC16171A),
         fields = listOf(Color(0xFF6E7686), Color(0xFF4E5566), Color(0xFF8A93A6), Color(0xFF5D6478), Color(0xFF70798C)),
         fieldStrength = 0.6f, additive = true,
         pool = Color(0xFFC9CED8), poolHi = Color(0xFFF2F4F8), poolStrength = 0.55f,

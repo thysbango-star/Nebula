@@ -203,7 +203,9 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
                     Text(answer.orEmpty(), color = pal.ink, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 7, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp))
                 }
-                if (presence == Presence.COMPACT || (ts.currentState == Presence.COMPACT && !ts.isIdle)) {
+                // Swap contents only once the glass is mostly its new width, so nothing looks squeezed mid-morph.
+                val compactness = ((full - width) / (full - 184.dp)).coerceIn(0f, 1f)
+                if ((presence == Presence.COMPACT || ts.currentState == Presence.COMPACT) && compactness > 0.5f) {
                     CompactRow(engine, pal, s, band) { PresenceState.minimised.value = false }
                 } else {
                     PillRow(engine, pal, s, presence, band, liveReady, onActions = { actions = !actions }, onLive = { onLive(false) })
