@@ -106,7 +106,7 @@ fun LiveScreen(prefs: NebulaPrefs, start: String, conversation: String, onClose:
     }
     androidx.activity.compose.BackHandler { end() }
 
-    Backdrop(Modifier.fillMaxSize(), glowY = 0.55f) {
+    Backdrop(Modifier.fillMaxSize(), aurora = true, dim = 0.3f) {
         if (source == Live.Source.CAMERA) {
             CameraFeed(front, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.75f)))))

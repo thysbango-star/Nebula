@@ -47,8 +47,8 @@ data class NebulaPalette(
     val teal = Color(0xFF26A99A)
     val blue = Color(0xFF5B9BFF)
     /** Matte glass: a translucent fill and a hairline edge that read on the grey light behind them. */
-    val glass: Color get() = if (dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
-    val glassEdge: Color get() = if (dark) Color(0x1AFFFFFF) else Color(0x14000000)
+    val glass: Color get() = if (dark) Color(0x2BFFFFFF) else Color(0xB3FFFFFF)
+    val glassEdge: Color get() = if (dark) Color(0x38FFFFFF) else Color(0x14000000)
     val gradient: Brush get() = Brush.linearGradient(listOf(ember, flame, ruby))
     val gradientSoft: Brush get() = Brush.linearGradient(listOf(gold.copy(alpha = 0.9f), flame.copy(alpha = 0.9f)))
 }

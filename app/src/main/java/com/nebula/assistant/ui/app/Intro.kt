@@ -57,7 +57,7 @@ private val PAGES = listOf(
 fun Intro(onDone: () -> Unit) {
     val pager = rememberPagerState { PAGES.size }
     val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0D))) {
+    Backdrop(Modifier.fillMaxSize(), aurora = true, dim = 0.15f) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Nebula", style = MaterialTheme.typography.titleLarge, color = Color.White)
@@ -66,8 +66,8 @@ fun Intro(onDone: () -> Unit) {
             }
             HorizontalPager(pager, Modifier.weight(1f), pageSpacing = 12.dp, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) { i ->
                 val pg = PAGES[i]
-                Column(Modifier.fillMaxSize().clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(pg.top, pg.bottom)))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(34.dp)).padding(26.dp)) {
+                Column(Modifier.fillMaxSize().clip(RoundedCornerShape(34.dp)).background(Color.White.copy(alpha = 0.14f))
+                    .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(34.dp)).padding(26.dp)) {
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Art(pg.art) }
                     Text(buildAnnotatedString {
                         append(pg.lead)

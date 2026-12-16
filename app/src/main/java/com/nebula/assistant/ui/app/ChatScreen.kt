@@ -75,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -144,58 +145,73 @@ fun ChatScreen(
     }
 }
 
-// ---------------------------------------------------------------------- home: orb, greeting, things you can do
+// ---------------------------------------------------------------------- home: welcome, suggestions
+
+private data class Suggestion(val emoji: String, val label: String, val go: () -> Unit)
 
 @Composable
 private fun Home(hasKey: Boolean, name: String, coin: CoinState, onSetup: () -> Unit, a: ChatActions, onPrefill: (String) -> Unit) {
     val p = Pal
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(0.7f))
-        NebulaOrb(84.dp, state = coin)
-        Spacer(Modifier.height(22.dp))
-        Text(if (name.isNotBlank()) "Hey ${name.trim().substringBefore(' ')}" else "Hey there", fontFamily = Accent, fontStyle = FontStyle.Italic,
-            fontSize = 22.sp, color = p.dim)
-        Spacer(Modifier.height(4.dp))
-        Text(buildAnnotatedString {
-            withStyle(SpanStyle(color = p.dim, fontWeight = FontWeight.Normal)) { append("How ") }
-            withStyle(SpanStyle(color = p.text)) { append("can I help you?") }
-        }, style = MaterialTheme.typography.displaySmall.copy(fontSize = 31.sp, lineHeight = 37.sp), textAlign = TextAlign.Center)
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val first = name.trim().substringBefore(' ').ifBlank { "there" }
+    Column(Modifier.fillMaxSize()) {
+        Spacer(Modifier.weight(0.42f))
+        val big = MaterialTheme.typography.displaySmall.copy(fontSize = 31.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Rise(shown, 0) { Text("Welcome, $first \uD83D\uDC4B", style = big, color = Color.White, textAlign = TextAlign.Center) }
+            Rise(shown, 1) { Text("How may I assist", style = big, color = Color.White.copy(alpha = 0.62f), textAlign = TextAlign.Center) }
+            Rise(shown, 2) { Text("you today?", style = big, color = Color.White.copy(alpha = 0.36f), textAlign = TextAlign.Center) }
+        }
         Spacer(Modifier.weight(1f))
         if (!hasKey) {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(22.dp))
-                .pressable(onSetup).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(p.warn))
-                Spacer(Modifier.width(12.dp))
-                Text("Add an AI key to switch Nebula's brain on", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Text("Set up", style = MaterialTheme.typography.labelLarge, color = p.flame)
+            Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(CircleShape).background(p.glass).border(1.dp, p.glassEdge, CircleShape)
+                .pressable(onSetup).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("\uD83D\uDD11", fontSize = 16.sp); Spacer(Modifier.width(10.dp))
+                Text("Add an AI key to switch Nebula on", style = MaterialTheme.typography.bodyMedium, color = Color.White, modifier = Modifier.weight(1f))
+                Text("Set up", style = MaterialTheme.typography.labelLarge, color = Color.White)
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
         }
-        Text("Things you can do", style = MaterialTheme.typography.labelMedium, color = p.dim, modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 10.dp))
-        val cards = listOf(
-            Triple(Icons.Rounded.AutoAwesome, "Create" to "an image") { a.create() },
-            Triple(Icons.Rounded.GraphicEq, "Talk" to "live") { a.live("voice") },
-            Triple(Icons.Rounded.Description, "Write" to "a document") { onPrefill("Write a document about ") },
-            Triple(Icons.Rounded.WbSunny, "Plan" to "my day") { a.send("Plan my day for me", emptyList()) },
+        val row1 = listOf(
+            Suggestion("\uD83C\uDFA8", "Create an image") { a.create() },
+            Suggestion("\u23F0", "Personal reminder") { onPrefill("Remind me to ") },
+            Suggestion("\uD83D\uDCA1", "Explore ideas") { onPrefill("Give me fresh ideas for ") },
+            Suggestion("\uD83D\uDCC4", "Write a document") { onPrefill("Write a document about ") },
         )
-        cards.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                row.forEach { (icon, label, go) -> ThingCard(icon, label.first, label.second, Modifier.weight(1f), go) }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
+        val row2 = listOf(
+            Suggestion("\uD83C\uDF99\uFE0F", "Talk live") { a.live("voice") },
+            Suggestion("\uD83D\uDCF7", "Show me something") { a.live("camera") },
+            Suggestion("\uD83D\uDDD3\uFE0F", "Plan my day") { a.send("Plan my day for me", emptyList()) },
+            Suggestion("\uD83C\uDF0D", "Translate") { onPrefill("Translate into Afrikaans: ") },
+        )
+        Rise(shown, 3) { ChipRow(row1) }
+        Spacer(Modifier.height(10.dp))
+        Rise(shown, 4) { ChipRow(row2, offset = true) }
+        Spacer(Modifier.height(14.dp))
     }
 }
 
+/** Lines and rows float up into place one after another when the screen opens. */
 @Composable
-private fun ThingCard(icon: ImageVector, word: String, accent: String, modifier: Modifier, onClick: () -> Unit) {
+private fun Rise(shown: Boolean, order: Int, content: @Composable () -> Unit) {
+    val k by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f,
+        tween(700, delayMillis = 90 * order, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "rise")
+    Box(Modifier.graphicsLayer { alpha = k; translationY = (1f - k) * 28.dp.toPx() }) { content() }
+}
+
+@Composable
+private fun ChipRow(items: List<Suggestion>, offset: Boolean = false) {
     val p = Pal
-    Column(modifier.height(118.dp).clip(RoundedCornerShape(26.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(26.dp))
-        .pressable(onClick).padding(16.dp)) {
-        Icon(icon, null, tint = p.text, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.weight(1f))
-        Text(word, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), color = p.text)
-        Text(accent, fontFamily = Accent, fontStyle = FontStyle.Italic, fontSize = 17.sp, color = p.dim)
+    LazyRow(contentPadding = PaddingValues(start = if (offset) 40.dp else 16.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(items, key = { it.label }) { s ->
+            Row(Modifier.clip(CircleShape).background(p.glass).border(1.dp, p.glassEdge, CircleShape).pressable(s.go)
+                .padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(s.emoji, fontSize = 15.sp)
+                Spacer(Modifier.width(8.dp))
+                Text(s.label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp), color = Color.White)
+            }
+        }
     }
 }
 
@@ -312,47 +328,44 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
     }
     Column(modifier.fillMaxWidth()) {
         AnimatedVisibility(menu, enter = fadeIn() + expandVertically(spring(dampingRatio = 0.8f)), exit = fadeOut() + shrinkVertically()) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(26.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(26.dp))
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(30.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(30.dp))
                 .padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 MenuItem(Icons.Rounded.Image, "Photos") { menu = false; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 MenuItem(Icons.Rounded.PhotoCamera, "Camera") { menu = false; a.live("camera") }
                 MenuItem(Icons.Rounded.ScreenShare, "Screen") { menu = false; a.live("screen") }
                 MenuItem(Icons.Rounded.AutoAwesome, "Create") { menu = false; a.create() }
+                MenuItem(Icons.Rounded.Mic, "Dictate") { menu = false; a.mic() }
             }
         }
         if (attached.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
             items(attached.toList(), key = { it.id }) { f ->
                 Box {
-                    LocalImage(f.path, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
+                    LocalImage(f.path, Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)))
                     Icon(Icons.Rounded.Close, "Remove", tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp)
                         .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).pressable({ attached.remove(f) }).padding(3.dp))
                 }
             }
         }
-        Row(verticalAlignment = Alignment.Bottom) {
-            Row(Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(28.dp))
-                .padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (menu) Icons.Rounded.Close else Icons.Rounded.Add, "Add", tint = p.text,
-                    modifier = Modifier.size(44.dp).clip(CircleShape).pressable({ menu = !menu }).padding(11.dp))
-                Box(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp)) {
-                    if (value.isEmpty()) Text("Ask Nebula", color = p.faint, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
-                    BasicTextField(value, onChange, textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.text, fontSize = 16.sp),
-                        cursorBrush = SolidColor(p.flame), maxLines = 6, modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
-                }
-                val canSend = value.isNotBlank() || attached.isNotEmpty()
-                AnimatedContent(when { busy -> 2; canSend -> 1; else -> 0 }, label = "act") { mode ->
-                    when (mode) {
-                        2 -> Icon(Icons.Rounded.Stop, "Stop", tint = p.bg, modifier = Modifier.size(44.dp).clip(CircleShape).background(p.text).pressable(a.stop).padding(12.dp))
-                        1 -> Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Send", tint = p.bg, modifier = Modifier.size(44.dp).clip(CircleShape).background(p.text).pressable(onSend).padding(12.dp))
-                        else -> Icon(Icons.Rounded.Mic, "Talk", tint = p.text, modifier = Modifier.size(44.dp).clip(CircleShape).pressable(a.mic).padding(11.dp))
-                    }
-                }
+        // One glass pill, like the reference: + on the left, the question, voice on the right.
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(32.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(32.dp))
+            .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).pressable({ menu = !menu }), contentAlignment = Alignment.Center) {
+                Icon(if (menu) Icons.Rounded.Close else Icons.Rounded.Add, "Add", tint = Color.White, modifier = Modifier.size(24.dp))
             }
-            Spacer(Modifier.width(10.dp))
-            // Nebula Live: the orb is the door.
-            Box(Modifier.size(56.dp).clip(CircleShape).border(1.dp, p.glassEdge, CircleShape).pressable({ a.live("voice") }), contentAlignment = Alignment.Center) {
-                NebulaOrb(56.dp, state = if (coin == CoinState.LISTENING) CoinState.LISTENING else CoinState.IDLE)
+            Box(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (value.isEmpty()) Text("Any questions…?", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
+                BasicTextField(value, onChange, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontSize = 16.sp),
+                    cursorBrush = SolidColor(Color.White), maxLines = 6, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
+            }
+            val canSend = value.isNotBlank() || attached.isNotEmpty()
+            AnimatedContent(when { busy -> 2; canSend -> 1; else -> 0 }, label = "act") { mode ->
+                when (mode) {
+                    2 -> Icon(Icons.Rounded.Stop, "Stop", tint = Color.Black, modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White).pressable(a.stop).padding(13.dp))
+                    1 -> Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Send", tint = Color.Black, modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White).pressable(onSend).padding(13.dp))
+                    else -> Icon(Icons.Rounded.GraphicEq, "Talk to Nebula", tint = Color.White,
+                        modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).pressable({ a.live("voice") }).padding(12.dp))
+                }
             }
         }
     }
@@ -360,11 +373,10 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
 
 @Composable
 private fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
-    val p = Pal
-    Column(Modifier.clip(RoundedCornerShape(18.dp)).pressable(onClick).padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = p.text, modifier = Modifier.size(48.dp).clip(CircleShape).background(p.surface2.copy(alpha = 0.7f)).padding(13.dp))
+    Column(Modifier.clip(RoundedCornerShape(18.dp)).pressable(onClick).padding(horizontal = 6.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(13.dp))
         Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = p.dim)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f))
     }
 }
 

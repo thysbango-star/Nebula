@@ -78,24 +78,49 @@ fun NebulaOrb(size: Dp, modifier: Modifier = Modifier, state: CoinState = CoinSt
     }
 }
 
-/** The grey light behind every 3.6 screen: matte graphite with a soft glow from the top (dark) or a pale mist (light). */
+/**
+ * The Nebula 3.6 backdrop. [aurora] = the living gradient (deep blue, a white light, warm peach and orange, falling into
+ * black on the right) that slowly drifts; [dim] darkens it so text stays readable over it. Without aurora: the theme's
+ * own calm background (for Settings, Tasks, Files).
+ */
 @Composable
-fun Backdrop(modifier: Modifier = Modifier, glowY: Float = 0.18f, content: @Composable BoxScope.() -> Unit = {}) {
+fun Backdrop(modifier: Modifier = Modifier, glowY: Float = 0.18f, aurora: Boolean = false, dim: Float = 0f, content: @Composable BoxScope.() -> Unit = {}) {
     val p = Pal
-    Box(modifier.background(p.bg)) {
+    val t = if (aurora) rememberInfiniteTransition(label = "aurora").animateFloat(0f, 1f, infiniteRepeatable(tween(22000), RepeatMode.Reverse), label = "drift").value else 0f
+    Box(modifier.background(if (aurora) Color(0xFF050506) else p.bg)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
-            if (p.dark) {
-                drawRect(Brush.verticalGradient(listOf(Color(0xFF1C1C20), Color(0xFF0B0B0D), Color(0xFF070708))))
-                drawCircle(Brush.radialGradient(listOf(Color(0xFF5A5A62).copy(alpha = 0.55f), Color.Transparent), Offset(w / 2, h * glowY), w * 0.9f),
-                    w * 0.9f, Offset(w / 2, h * glowY))
-                drawCircle(Brush.radialGradient(listOf(Color(0xFF8E7BFF).copy(alpha = 0.08f), Color.Transparent), Offset(w * 0.85f, h * 0.95f), w * 0.8f),
-                    w * 0.8f, Offset(w * 0.85f, h * 0.95f))
+            fun blob(x: Float, y: Float, r: Float, c: Color, a: Float) {
+                val o = Offset(x, y)
+                drawCircle(Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = a * 0.55f), Color.Transparent), o, r), r, o)
+            }
+            if (aurora) {
+                val d = (t - 0.5f) * 2f
+                blob(w * (0.05f + d * 0.04f), h * 0.08f, w * 1.1f, Color(0xFF1D5CE0), 1f)
+                blob(w * (0.45f + d * 0.05f), h * 0.62f, w * 0.95f, Color(0xFFDE975E), 0.9f)
+                blob(w * (0.30f - d * 0.05f), h * 1.02f, w * 1.15f, Color(0xFFF0631A), 1f)
+                blob(w * 0.0f, h * (0.36f + d * 0.02f), w * 0.55f, Color(0xFF9CC6F6), 0.9f)
+                blob(w * (0.02f + d * 0.03f), h * (0.52f - d * 0.02f), w * 0.62f, Color(0xFFFAF7F2), 1f)
+                blob(w * 1.10f, h * (0.40f - d * 0.03f), w * 0.85f, Color(0xFF000000), 1f)
+                if (dim > 0f) drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = dim * 0.85f), Color.Black.copy(alpha = dim), Color.Black.copy(alpha = dim * 0.9f))))
+            } else if (p.dark) {
+                drawRect(Brush.verticalGradient(listOf(Color(0xFF1A1A1E), Color(0xFF0B0B0D))))
+                blob(w / 2, h * glowY, w * 0.9f, Color(0xFF4A4A52), 0.5f)
             } else {
-                drawRect(Brush.verticalGradient(listOf(Color(0xFFF7F7F8), Color(0xFFE6E6EA), Color(0xFFDCDCE1))))
-                drawCircle(Brush.radialGradient(listOf(Color.White, Color.Transparent), Offset(w / 2, h * glowY), w * 0.85f), w * 0.85f, Offset(w / 2, h * glowY))
+                drawRect(Brush.verticalGradient(listOf(Color(0xFFF7F7F8), Color(0xFFE6E6EA))))
+                blob(w / 2, h * glowY, w * 0.85f, Color.White, 1f)
             }
         }
         content()
     }
+}
+
+/** Glass on the aurora: white type, translucent white pills, hairline white edges. */
+val AuroraPalette = NebulaPalette(true, Color(0xFF0B0B0D), Color(0x33000000), Color(0x33FFFFFF), Color(0x26FFFFFF),
+    Color.White, Color(0xC2FFFFFF), Color(0x8CFFFFFF), Color(0x2EFFFFFF))
+
+/** Puts everything inside on the aurora's glass palette, whatever the app theme. */
+@Composable
+fun OnAurora(content: @Composable () -> Unit) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides AuroraPalette, androidx.compose.material3.LocalContentColor provides Color.White, content = content)
 }
