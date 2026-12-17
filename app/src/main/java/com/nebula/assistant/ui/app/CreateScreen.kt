@@ -94,7 +94,7 @@ fun CreateScreen(prefs: NebulaPrefs, files: List<FileRecord>, onOpen: (FileRecor
             if (!Create.available(prefs)) item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(22.dp)).padding(16.dp)) {
                     Text("Add a Gemini or OpenAI key to create images", style = MaterialTheme.typography.titleSmall)
-                    Text("Groq doesn't make images, so Create uses Google's or OpenAI's image models.", style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 4.dp))
+                    Text("Create uses Google's Gemini image model, or OpenAI's if you've added that key.", style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 4.dp))
                     Text("Open Settings", style = MaterialTheme.typography.labelLarge, color = p.flame, modifier = Modifier.padding(top = 10.dp).pressable(onSettings))
                 }
             }

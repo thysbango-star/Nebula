@@ -24,36 +24,12 @@ class NebulaPrefs(context: Context) {
         get() = sp.getFloat(KEY_VIBRANCE, 0.75f)
         set(v) = sp.edit().putFloat(KEY_VIBRANCE, v.coerceIn(0f, 1f)).apply()
 
-    /** The user's own Groq API key. Stored only in this app's private storage (backups disabled). */
-    var groqKey: String
-        get() = allGroqKeys.let { all -> if (all.isEmpty()) "" else all[sp.getInt("groq_key_active", 0).mod(all.size)] }
-        set(v) = sp.edit().putString(KEY_GROQ, cleanKey(v)).putInt("groq_key_active", 0).remove(KEY_NO_SEARCH).apply()
-
-    /** Backup Groq keys: when one runs out of its daily allowance (or stops working) Nebula moves to the next. */
-    var groqExtraKeys: List<String>
-        get() = sp.getString("groq_keys_extra", "").orEmpty().split('\n').map { cleanKey(it) }.filter { it.length >= 20 }
-        set(v) = sp.edit().putString("groq_keys_extra", v.map { cleanKey(it) }.filter { it.length >= 20 }.distinct().joinToString("\n")).apply()
-
-    val allGroqKeys: List<String>
-        get() = (listOf(sp.getString(KEY_GROQ, "").orEmpty()) + groqExtraKeys).filter { it.isNotBlank() }.distinct()
-
-    /** Switches to the next key. Returns false if there's no other key. */
-    fun nextGroqKey(): Boolean {
-        val n = allGroqKeys.size
-        if (n < 2) return false
-        sp.edit().putInt("groq_key_active", (sp.getInt("groq_key_active", 0) + 1).mod(n)).commit()
-        return true
+    init {
+        // Groq is gone (Nebula runs on Gemini, with OpenAI where it fits): forget any Groq keys this phone still holds.
+        if (sp.contains(KEY_GROQ) || sp.contains("groq_keys_extra")) sp.edit()
+            .remove(KEY_GROQ).remove("groq_keys_extra").remove("groq_key_active").remove(KEY_NO_SEARCH).remove(KEY_MODEL)
+            .remove("groq_voice").remove("groq_voice_model").apply()
     }
-    val activeKeyNumber get() = allGroqKeys.let { if (it.isEmpty()) 0 else sp.getInt("groq_key_active", 0).mod(it.size) + 1 }
-
-    var groqModel: String
-        get() = sp.getString(KEY_MODEL, DEFAULT_MODEL).orEmpty().ifBlank { DEFAULT_MODEL }
-        set(v) = sp.edit().putString(KEY_MODEL, v.trim()).apply()
-
-    /** Model that turned out not to allow web search on this key (answers go without it). */
-    var groqNoSearchModel: String
-        get() = sp.getString(KEY_NO_SEARCH, "").orEmpty()
-        set(v) = sp.edit().putString(KEY_NO_SEARCH, v).apply()
 
     // ---------------------------------------------------------------- Nebula 3.6 · Rovian Intelligence 26.4
     var geminiKey: String
@@ -100,11 +76,9 @@ class NebulaPrefs(context: Context) {
 
     var onboarded: Boolean get() = bool("onboarded", false); set(v) = setBool("onboarded", v)
 
-    // Voice: "groq" (Orpheus, natural), "eleven" (ElevenLabs), "system" (phone voice)
-    var voiceEngine: String get() = sp.getString("voice_engine", "groq") ?: "groq"; set(v) = sp.edit().putString("voice_engine", v).apply()
-    var groqVoice: String get() = sp.getString("groq_voice", "troy") ?: "troy"; set(v) = sp.edit().putString("groq_voice", v).apply()
-    var groqVoiceModel: String get() = sp.getString("groq_voice_model", "canopylabs/orpheus-v1-english") ?: "canopylabs/orpheus-v1-english"
-        set(v) = sp.edit().putString("groq_voice_model", v).apply()
+    // Voice: "gemini" (natural, same voice as Live), "eleven" (ElevenLabs), "system" (phone voice). Old "groq" means gemini.
+    var voiceEngine: String get() = (sp.getString("voice_engine", "gemini") ?: "gemini").let { if (it == "groq") "gemini" else it }
+        set(v) = sp.edit().putString("voice_engine", v).apply()
     var elevenKey: String get() = sp.getString("eleven_key", "") ?: ""; set(v) = sp.edit().putString("eleven_key", v.trim()).apply()
     var elevenVoice: String get() = sp.getString("eleven_voice", "21m00Tcm4TdlvDq8ikWAM") ?: "21m00Tcm4TdlvDq8ikWAM"; set(v) = sp.edit().putString("eleven_voice", v).apply()
 
@@ -211,7 +185,6 @@ class NebulaPrefs(context: Context) {
         fun cleanKey(raw: String): String =
             raw.filter { !it.isWhitespace() && it.code in 33..126 && it != '"' && it != '\'' && it != '`' }
 
-        /** Groq's strongest free model; supports browser search. */
         const val DEFAULT_MODEL = "openai/gpt-oss-120b"
         private const val KEY_NO_SEARCH = "groq_no_search_model"
 

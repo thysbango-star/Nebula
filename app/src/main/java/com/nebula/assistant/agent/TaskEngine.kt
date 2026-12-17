@@ -41,8 +41,8 @@ import java.util.TimeZone
 class TaskEngine private constructor(private val context: Context) {
 
     private val prefs = NebulaPrefs(context)
-    private val groq = GroqClient(prefs)
-    private val tools = ToolExecutor(context, prefs, groq)
+    private val ai = AiClient(prefs)
+    private val tools = ToolExecutor(context, prefs, ai)
     private val local = LocalBrain(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val pausedDir = File(context.filesDir, "nebula/paused").apply { mkdirs() }
@@ -86,7 +86,11 @@ class TaskEngine private constructor(private val context: Context) {
     // ================================================================ public API
 
     /** New request from the user. Returns when Nebula has answered or needs input. */
-    fun submit(conversationId: String, text: String, fileIds: List<String> = emptyList()): CompletableDeferred<Result> {
+    /** Conversations whose latest turn was spoken (voice mode): Nebula answers those in its spoken style. */
+    private val spoken = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun submit(conversationId: String, text: String, fileIds: List<String> = emptyList(), voice: Boolean = false): CompletableDeferred<Result> {
+        if (voice) spoken.add(conversationId) else spoken.remove(conversationId)
         val done = CompletableDeferred<Result>()
         Store.addMessage(conversationId, ChatMessage(role = "user", text = text, fileIds = fileIds))
         // If a task in this chat is waiting for an answer, treat typed/spoken text as that answer.
@@ -135,7 +139,7 @@ class TaskEngine private constructor(private val context: Context) {
         setActivity(conversationId, null)
     }
 
-    suspend fun testKey(key: String) = groq.test(key)
+    suspend fun testKey(key: String) = ai.test(key)
 
     // ================================================================ the loop
 
@@ -171,7 +175,7 @@ class TaskEngine private constructor(private val context: Context) {
         setActivity(run.conversationId, "Looking at your screen…")
         val img = runCatching { ax.screenshotJpeg() }.getOrNull() ?: return
         val seen = runCatching {
-            groq.vision("Describe this phone screen for an assistant who will help the user with it: which app, what's shown, " +
+            ai.vision("Describe this phone screen for an assistant who will help the user with it: which app, what's shown, " +
                 "all important text (names, messages, numbers, prices, questions), and anything the user is likely asking about. Be concise but complete.", img)
         }.getOrNull()?.takeIf { it.isNotBlank() && !it.startsWith("Vision isn't available") } ?: return
         // Attach it to the user's latest message so the AI reads it as context, not as a request.
@@ -185,7 +189,7 @@ class TaskEngine private constructor(private val context: Context) {
     }
 
     private suspend fun loop(run: Run): Result {
-        groq.onWait = { msg -> setActivity(run.conversationId, msg) }
+        ai.onWait = { msg -> setActivity(run.conversationId, msg) }
         tools.progress = { msg -> setActivity(run.conversationId, msg) }
         while (run.turns < MAX_TURNS) {
             run.turns++
@@ -374,7 +378,7 @@ class TaskEngine private constructor(private val context: Context) {
         setActivity(conversationId, null)
         com.nebula.assistant.rovian.Coin.draft(conversationId, null)
         com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.WAITING)
-        val spoken = (e as? GroqClient.Spoken)?.spoken ?: (e as? com.nebula.assistant.rovian.Stream.Failed)?.let { friendly(it) } ?: "Something went wrong: ${e.message}"
+        val spoken = (e as? AiClient.Spoken)?.spoken ?: (e as? com.nebula.assistant.rovian.Stream.Failed)?.let { friendly(it) } ?: "Something went wrong: ${e.message}"
         val tid = taskId ?: Store.tasks.value.firstOrNull { it.conversationId == conversationId && it.status == TaskStatus.IN_PROGRESS }?.id
         tid?.let { Store.updateTask(it) { t -> t.copy(status = TaskStatus.FAILED, summary = spoken, input = null) } }
         Store.addMessage(conversationId, ChatMessage(role = "error", text = spoken, taskId = tid))
@@ -393,7 +397,7 @@ class TaskEngine private constructor(private val context: Context) {
     }
 
     /**
-     * Keeps the conversation small enough for Groq's free tier: only the two newest screen readings stay in
+     * Keeps the conversation small enough for the AI's free tier: only the two newest screen readings stay in
      * full; older ones shrink to a one-line note. (Old screens are out of date anyway.)
      */
     private fun compact(messages: JSONArray) {
@@ -447,7 +451,7 @@ class TaskEngine private constructor(private val context: Context) {
     }
 
     private fun buildMessages(conversationId: String): JSONArray {
-        val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt()))
+        val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt(conversationId in spoken)))
         val history = Store.conversation(conversationId)?.messages.orEmpty().filter { it.role == "user" || it.role == "assistant" }.takeLast(14)
         val lastUserId = history.lastOrNull { it.role == "user" }?.id
         history.forEach { m ->
@@ -482,7 +486,7 @@ class TaskEngine private constructor(private val context: Context) {
             if (mem.isEmpty()) "Saved memories: none yet." else "Saved memories:\n" + mem.joinToString("\n") { "- ${it.text}" }
     }
 
-    private fun systemPrompt(): String {
+    private fun systemPrompt(voice: Boolean = false): String {
         val now = SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH).format(Date())
         val files = Store.files.value.take(12).joinToString("\n") { "- ${it.fileName} (id=${it.id}, ${it.ext})" }.ifBlank { "none yet" }
         val screen = if (NebulaAccessibility.instance != null) "ON" else "OFF (screen tools will fail; tell the user to enable it)"
@@ -515,6 +519,7 @@ How to work:
 - If the user attached a photo, it is included in their message: look at it and answer about it.
 ${memoryBlock()}
 ${com.nebula.assistant.rovian.Coin.STYLE}
+${if (voice) com.nebula.assistant.rovian.Coin.VOICE else ""}
 """.trim()
     }
 

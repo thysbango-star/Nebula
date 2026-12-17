@@ -20,48 +20,67 @@ import java.net.URL
 import java.util.Locale
 import kotlin.coroutines.resume
 
-/** Hearing (Groq Whisper) for the in-Notch voice session. */
+/** Hearing for the voice session: Gemini transcribes; OpenAI's Whisper is the backup when only an OpenAI key is set. */
 object Hearing {
     /** 16 kHz WAV → text. Throws with a speakable message on failure. */
     suspend fun transcribe(prefs: NebulaPrefs, wav: ByteArray, attempt: Int = 0, coaching: Boolean = false): String = withContext(Dispatchers.IO) {
-        val key = NebulaPrefs.cleanKey(prefs.groqKey)
-        if (key.isEmpty()) throw IllegalStateException("I need my AI key first. Add your Groq key in Nebula's settings.")
-        var last: Exception? = null
-        for (model in listOf("whisper-large-v3-turbo", "whisper-large-v3")) {
-            try {
-                val boundary = "nebula${System.nanoTime()}"
-                val body = ByteArrayOutputStream()
-                fun field(name: String, value: String) = body.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
-                field("model", model); field("response_format", "json"); field("temperature", "0")
-                // Name coach: a hint so Whisper spells the user's name the way they write it.
-                if (prefs.userName.isNotBlank() && !coaching) field("prompt", "My name is ${prefs.userName}.")
-                body.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
-                body.write(wav); body.write("\r\n--$boundary--\r\n".toByteArray())
-                val c = (URL("https://api.groq.com/openai/v1/audio/transcriptions").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; doOutput = true; connectTimeout = 10_000; readTimeout = 30_000
-                    setRequestProperty("Authorization", "Bearer $key"); setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-                }
-                c.outputStream.use { it.write(body.toByteArray()) }
-                val code = c.responseCode
-                val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                c.disconnect()
-                if (code in 200..299) return@withContext JSONObject(text).optString("text").trim()
-                if ((code == 401 || code == 429 && "per day" in text) && attempt < prefs.allGroqKeys.size - 1 && prefs.nextGroqKey()) {
-                    return@withContext transcribe(prefs, wav, attempt + 1, coaching) // try with the next key
-                }
-                last = IllegalStateException(if (code == 401) "My Groq key isn't working." else if (code == 429) "Groq is busy, try again in a moment." else "I couldn't understand that ($code).")
-                if (code != 404) break
-            } catch (e: java.net.UnknownHostException) { throw IllegalStateException("I can't reach the internet right now.")
-            } catch (e: IllegalStateException) { throw e
-            } catch (e: Exception) { last = e }
+        val gemini = NebulaPrefs.cleanKey(prefs.geminiKey)
+        val openai = NebulaPrefs.cleanKey(prefs.openaiKey)
+        if (gemini.isEmpty() && openai.isEmpty()) throw IllegalStateException("I need my AI key first. Add your Gemini key in Nebula's settings.")
+        try {
+            if (gemini.isNotEmpty()) gemini(prefs, gemini, wav, coaching) else whisper(prefs, openai, wav, coaching)
+        } catch (e: java.net.UnknownHostException) { throw IllegalStateException("I can't reach the internet right now.")
+        } catch (e: IllegalStateException) {
+            // Gemini hiccup and there's an OpenAI key: try that once before giving up.
+            if (gemini.isNotEmpty() && openai.isNotEmpty() && attempt == 0) whisper(prefs, openai, wav, coaching) else throw e
         }
-        throw last ?: IllegalStateException("I couldn't understand that.")
+    }
+
+    private fun gemini(prefs: NebulaPrefs, key: String, wav: ByteArray, coaching: Boolean): String {
+        val hint = if (prefs.userName.isNotBlank() && !coaching) " The speaker's name is ${prefs.userName}; spell it that way." else ""
+        val body = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("role", "user").put("parts", org.json.JSONArray()
+            .put(JSONObject().put("text", "Transcribe exactly what is said in this recording, in the language spoken. Reply with only the words, no quotes or notes. " +
+                "If nobody speaks, reply with nothing.$hint"))
+            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)))))))
+            .put("generationConfig", JSONObject().put("temperature", 0))
+        val c = (URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true; connectTimeout = 10_000; readTimeout = 30_000
+            setRequestProperty("x-goog-api-key", key); setRequestProperty("Content-Type", "application/json")
+        }
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        c.disconnect()
+        if (code !in 200..299) throw IllegalStateException(when (code) { 400, 401, 403 -> "My Gemini key isn't working."; 429 -> "Gemini is busy, try again in a moment."; else -> "I couldn't understand that ($code)." })
+        val parts = runCatching { JSONObject(text).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts") }.getOrNull()
+            ?: return ""
+        return (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text").orEmpty() }.trim().trim('"')
+    }
+
+    private fun whisper(prefs: NebulaPrefs, key: String, wav: ByteArray, coaching: Boolean): String {
+        val boundary = "nebula${System.nanoTime()}"
+        val body = ByteArrayOutputStream()
+        fun field(name: String, value: String) = body.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
+        field("model", "whisper-1"); field("response_format", "json"); field("temperature", "0")
+        if (prefs.userName.isNotBlank() && !coaching) field("prompt", "My name is ${prefs.userName}.")
+        body.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+        body.write(wav); body.write("\r\n--$boundary--\r\n".toByteArray())
+        val c = (URL("https://api.openai.com/v1/audio/transcriptions").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true; connectTimeout = 10_000; readTimeout = 30_000
+            setRequestProperty("Authorization", "Bearer $key"); setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        }
+        c.outputStream.use { it.write(body.toByteArray()) }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        c.disconnect()
+        if (code in 200..299) return JSONObject(text).optString("text").trim()
+        throw IllegalStateException(if (code == 401) "My OpenAI key isn't working." else if (code == 429) "OpenAI is busy, try again in a moment." else "I couldn't understand that ($code).")
     }
 }
 
 /**
- * Nebula's voice. "groq" = Orpheus (natural, free with the Groq key), "eleven" = ElevenLabs
- * (needs their free key), "system" = the phone's voice. Falls back to the phone voice on any error.
+ * Nebula's voice. "gemini" = the natural Gemini voice (same as Live, with the Gemini key), "eleven" = ElevenLabs
+ * (needs their key), "system" = the phone's voice. Falls back to the phone voice on any error.
  */
 class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     private val prefs = NebulaPrefs(context)
@@ -90,11 +109,10 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     suspend fun speak(text: String, onLevel: (Float) -> Unit = {}) {
         stopped = false; saying = ""
         if (text.isBlank()) return
-        // Nebula's voice: the same natural Gemini voice as Live whenever a Gemini key is set (Groq's Orpheus is the fallback).
-        val engine = if (prefs.geminiKey.isNotBlank() && prefs.voiceEngine == "groq") "gemini" else prefs.voiceEngine
+        // Nebula's voice: the natural Gemini voice (same as Live). Old "Orpheus" settings now mean Gemini.
+        val engine = if (prefs.voiceEngine == "groq") "gemini" else prefs.voiceEngine
         val ok = when (engine) {
-            "gemini" -> cloud(text, onLevel) { geminiChunk(it) } || cloud(text, onLevel) { groqChunk(it) }
-            "groq" -> cloud(text, onLevel) { groqChunk(it) }
+            "gemini" -> cloud(text, onLevel) { geminiChunk(it) }
             "eleven" -> cloud(text, onLevel) { elevenChunk(it) }
             else -> false
         }
@@ -102,7 +120,7 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     }
 
     private suspend fun cloud(text: String, onLevel: (Float) -> Unit, fetch: suspend (String) -> Pair<ByteArray, String>?): Boolean {
-        val chunks = chunk(text, if (prefs.geminiKey.isNotBlank() && prefs.voiceEngine == "groq") 420 else if (prefs.voiceEngine == "groq") 190 else 900)
+        val chunks = chunk(text, if (prefs.voiceEngine == "eleven") 900 else 420)
         // Fetch the next chunk while the current one plays, so there's no gap.
         var next: Pair<ByteArray, String>? = fetch(chunks.first()) ?: return false
         for (i in chunks.indices) {
@@ -190,14 +208,6 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
         return b.array()
     }
 
-    private fun groqChunk(text: String, retry: Boolean = true): Pair<ByteArray, String>? {
-        val key = NebulaPrefs.cleanKey(prefs.groqKey).ifEmpty { return null }
-        val body = JSONObject().put("model", prefs.groqVoiceModel).put("input", text).put("voice", prefs.groqVoice).put("response_format", "wav")
-        val r = post("https://api.groq.com/openai/v1/audio/speech", mapOf("Authorization" to "Bearer $key"), body)?.let { it to "wav" }
-        if (r == null && retry && lastCode in setOf(401, 429) && prefs.nextGroqKey()) return groqChunk(text, false)
-        return r
-    }
-
     private fun elevenChunk(text: String): Pair<ByteArray, String>? {
         val key = prefs.elevenKey.trim().ifEmpty { lastProblem = "Add your ElevenLabs key in Settings."; return null }
         val body = JSONObject().put("text", text).put("model_id", "eleven_flash_v2_5")
@@ -217,17 +227,15 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
         else {
             val err = c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty(); c.disconnect()
             lastProblem = when {
-                "terms" in err.lowercase() -> "Groq needs you to accept the Orpheus terms once: open console.groq.com/playground, pick the Orpheus model and accept."
                 code == 401 -> "The voice service rejected the key."
                 code == 429 -> "Voice service limit reached for now; using the phone voice."
-                code == 404 || "model" in err.lowercase() && "not" in err.lowercase() -> "Groq doesn't offer the voice model “${prefs.groqVoiceModel}” to this key. Groq says: ${groqMsg(err)}"
-                else -> "Voice service error $code. ${groqMsg(err)}".trim()
+                else -> "Voice service error $code. ${errMsg(err)}".trim()
             }
             null
         }
     } catch (e: Exception) { lastProblem = "Voice service unreachable."; null }
 
-    private fun groqMsg(raw: String) = runCatching { JSONObject(raw).getJSONObject("error").optString("message") }.getOrNull().orEmpty().take(220)
+    private fun errMsg(raw: String) = runCatching { JSONObject(raw).getJSONObject("error").optString("message") }.getOrNull().orEmpty().take(220)
 
     private suspend fun system(text: String) {
         init()

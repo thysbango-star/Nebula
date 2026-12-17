@@ -13,13 +13,12 @@ import java.net.URL
 /**
  * Rovian Intelligence 26.4 — the model registry and router.
  *
- * Every chat provider here speaks the OpenAI-compatible Chat Completions API (Groq, Gemini's OpenAI endpoint, OpenAI),
+ * Every chat provider here speaks the OpenAI-compatible Chat Completions API (Gemini's OpenAI endpoint, OpenAI),
  * so one streaming client serves all of them. The registry is data: swap a model by editing a line, not the app.
  */
 enum class Category { FAST, REASONING, CODING, VISION }
 
 enum class Provider(val label: String, val base: String) {
-    GROQ("Groq", "https://api.groq.com/openai/v1"),
     GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
     OPENAI("OpenAI", "https://api.openai.com/v1"),
 }
@@ -37,27 +36,24 @@ data class ModelEntry(
 
 object Registry {
     val models = listOf(
-        ModelEntry(Provider.GROQ, "openai/gpt-oss-120b", setOf(Category.FAST, Category.REASONING, Category.CODING), context = 131_072, price = "$0.33 / $0.71"),
-        ModelEntry(Provider.GROQ, "openai/gpt-oss-20b", setOf(Category.FAST), context = 131_072, price = "$0.17 / $0.36"),
         ModelEntry(Provider.GEMINI, "gemini-3.8-flash", setOf(Category.FAST, Category.VISION), vision = true),
         ModelEntry(Provider.GEMINI, "gemini-4-argon", setOf(Category.REASONING, Category.CODING), vision = true),
         ModelEntry(Provider.OPENAI, "gpt-6.3-astra", setOf(Category.REASONING, Category.CODING), vision = true, price = "$8 / $40"),
-        ModelEntry(Provider.GROQ, "qwen/qwen3.8-27b", setOf(Category.VISION), tools = false, vision = true, price = "$0.80 / $4.00"),
     )
 
     /** Preferred order per category. The first one with a key wins; the rest are fallbacks. */
     private val order = mapOf(
-        Category.FAST to listOf("openai/gpt-oss-120b", "gemini-3.8-flash", "openai/gpt-oss-20b"),
-        Category.REASONING to listOf("gemini-4-argon", "gpt-6.3-astra", "openai/gpt-oss-120b"),
-        Category.CODING to listOf("openai/gpt-oss-120b", "gemini-4-argon", "gpt-6.3-astra"),
-        Category.VISION to listOf("gemini-3.8-flash", "qwen/qwen3.8-27b"),
+        Category.FAST to listOf("gemini-3.8-flash", "gpt-6.3-astra"),
+        Category.REASONING to listOf("gemini-4-argon", "gpt-6.3-astra"),
+        Category.CODING to listOf("gemini-4-argon", "gpt-6.3-astra"),
+        Category.VISION to listOf("gemini-3.8-flash", "gpt-6.3-astra"),
     )
 
     fun candidates(cat: Category, prefs: NebulaPrefs): List<ModelEntry> =
         order.getValue(cat).mapNotNull { id -> models.firstOrNull { it.id == id } }.filter { keyFor(it.provider, prefs).isNotBlank() }
 
     fun keyFor(p: Provider, prefs: NebulaPrefs) = when (p) {
-        Provider.GROQ -> prefs.groqKey; Provider.GEMINI -> prefs.geminiKey; Provider.OPENAI -> prefs.openaiKey
+        Provider.GEMINI -> prefs.geminiKey; Provider.OPENAI -> prefs.openaiKey
     }
 }
 
@@ -90,7 +86,6 @@ object Stream {
      */
     suspend fun chat(m: ModelEntry, key: String, messages: JSONArray, tools: JSONArray?, onText: (String) -> Unit): Out = withContext(Dispatchers.IO) {
         val body = JSONObject().put("model", m.id).put("messages", messages).put("stream", true)
-        if (m.provider == Provider.GROQ) body.put("max_completion_tokens", 4096).put("temperature", 0.4)
         if (m.id.startsWith("openai/gpt-oss")) body.put("reasoning_effort", "medium")
         if (tools != null && tools.length() > 0 && m.tools) body.put("tools", tools).put("tool_choice", "auto")
         val c = (URL("${m.provider.base}/chat/completions").openConnection() as HttpURLConnection).apply {
@@ -145,7 +140,7 @@ object Stream {
      */
     suspend fun routed(cat: Category, prefs: NebulaPrefs, messages: JSONArray, tools: JSONArray?, onModel: (ModelEntry) -> Unit, onText: (String) -> Unit): Out {
         val list = Registry.candidates(cat, prefs).ifEmpty { Registry.candidates(Category.FAST, prefs) }
-        if (list.isEmpty()) throw Failed(401, "No AI key yet. Add your Groq, Gemini or OpenAI key in Settings.")
+        if (list.isEmpty()) throw Failed(401, "No AI key yet. Add your Gemini key (or OpenAI) in Settings.")
         var last: Exception? = null
         for ((i, m) in list.withIndex()) {
             onModel(m)
@@ -157,7 +152,6 @@ object Stream {
                     last = e
                     // Busy free tier and nowhere else to go: wait it out a few times rather than fail.
                     if (e.code == 429 && i == list.lastIndex && waits < 3) { waits++; kotlinx.coroutines.delay(6_000L * waits); continue }
-                    if (e.code == 429 && m.provider == Provider.GROQ && prefs.nextGroqKey()) continue
                     break
                 }
                 catch (e: Exception) { last = e; break }

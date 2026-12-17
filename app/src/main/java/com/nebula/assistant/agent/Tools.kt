@@ -108,7 +108,7 @@ object ToolDefs {
 }
 
 /** Runs tool calls against the real device. */
-class ToolExecutor(private val context: Context, private val prefs: NebulaPrefs, private val groq: GroqClient) {
+class ToolExecutor(private val context: Context, private val prefs: NebulaPrefs, private val ai: AiClient) {
 
     private val phone = PhoneActions(context)
     private val docs = DocumentStore(context)
@@ -159,7 +159,7 @@ class ToolExecutor(private val context: Context, private val prefs: NebulaPrefs,
         }
         "web_search" -> {
             val q = a.optString("query")
-            val (text, sources) = groq.webSearch(q)
+            val (text, sources) = ai.webSearch(q)
             ToolOutcome(text.take(3500).ifBlank { "No results." }, sources = sources)
         }
         "collect_list" -> {
@@ -175,7 +175,7 @@ class ToolExecutor(private val context: Context, private val prefs: NebulaPrefs,
             val ax = NebulaAccessibility.instance ?: return needsAccess("look at the screen")
             val img = ax.screenshotJpeg() ?: return ToolOutcome(result(false, false, "Couldn't take a screenshot (needs Android 11+ and Screen control re-enabled once after updating)."),
                 step("Look at the screen", false, false, "Screenshot unavailable"))
-            val answer = groq.vision(a.optString("question"), img)
+            val answer = ai.vision(a.optString("question"), img)
             ToolOutcome(result(true, true, answer), step("Look at the screen", true, true, answer.take(80)))
         }
         "read_screen" -> {

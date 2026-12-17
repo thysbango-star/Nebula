@@ -40,7 +40,7 @@ class AgentBrain(private val context: Context) : NebulaBrain {
         val recent = Store.conversations.value.firstOrNull { System.currentTimeMillis() - it.updatedAt < 10 * 60_000 }
         val conv = focused ?: recent ?: Store.newConversation()
         focusConversationId = conv.id
-        val r = engine.submit(conv.id, input).await()
+        val r = engine.submit(conv.id, input, voice = true).await()
         val last = Store.conversation(conv.id)?.messages?.lastOrNull { it.role == "assistant" }
         val spoken = if (r.needsInput) {
             val opts = Store.task(r.taskId)?.input?.options.orEmpty()

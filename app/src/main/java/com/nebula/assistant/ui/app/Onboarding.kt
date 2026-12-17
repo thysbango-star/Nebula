@@ -128,11 +128,11 @@ private fun KeyStep(saveKey: (String) -> Unit, testKey: suspend (String) -> Stri
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp)) {
         Text("Switch on the brain", style = MaterialTheme.typography.displaySmall)
         Spacer(Modifier.height(6.dp))
-        Text("Nebula uses Groq's free AI. Make a key at console.groq.com → API Keys → Create (starts with gsk_), then paste it here. It stays on this phone.",
+        Text("Nebula thinks, listens and speaks with Google's Gemini. Make a free key at aistudio.google.com → Get API key (starts with AIza), then paste it here. It stays on this phone.",
             style = MaterialTheme.typography.bodyMedium, color = p.dim)
         Spacer(Modifier.height(18.dp))
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.raised).border(1.dp, p.line, RoundedCornerShape(18.dp)).padding(16.dp)) {
-            if (key.isEmpty()) Text("gsk_…", color = p.faint, style = MaterialTheme.typography.bodyLarge)
+            if (key.isEmpty()) Text("AIza…", color = p.faint, style = MaterialTheme.typography.bodyLarge)
             BasicTextField(key, { key = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
         }

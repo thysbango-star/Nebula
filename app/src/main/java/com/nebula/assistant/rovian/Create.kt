@@ -17,7 +17,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Nebula Create — media generation through specialised providers (Groq has no image models).
+ * Nebula Create — media generation through specialised providers.
  * Images and edits: Gemini Nano Banana first, OpenAI gpt-image second. Every result keeps its prompt, model and the
  * image it came from, so "make it warmer" continues from it.
  */

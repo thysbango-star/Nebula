@@ -111,7 +111,7 @@ object Live {
         _lines.value = emptyList(); _error.value = ""; _framesSent.value = 0; handle = null; reconnects = 0
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         endAfterTurn = false; echo = 0.0; loud = 0
-        tools = com.nebula.assistant.agent.ToolExecutor(app!!, prefs!!, com.nebula.assistant.agent.GroqClient(prefs!!))
+        tools = com.nebula.assistant.agent.ToolExecutor(app!!, prefs!!, com.nebula.assistant.agent.AiClient(prefs!!))
         communicationAudio(true)
         ContextCompat.startForegroundService(ctx, Intent(ctx, LiveService::class.java))
         startPlayer()
@@ -194,7 +194,8 @@ You can use the phone for the user with your tools: messages (SMS, WhatsApp), ca
 Before sending a message or calling, say exactly what you'll send and to whom; the app then asks the user to confirm, so wait for the tool's result.
 After a tool runs, say the real result briefly. Never claim something happened if the tool said it didn't.
 ${if (mem.isNotBlank()) "Things the user asked you to remember:\n$mem" else ""}
-${Coin.STYLE}""".trim()
+${Coin.STYLE}
+${Coin.VOICE}""".trim()
         val setup = JSONObject()
             .put("model", "models/${p.liveModel}")
             .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO"))

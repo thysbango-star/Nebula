@@ -69,7 +69,7 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf("") }
     var keyStatus by remember { mutableStateOf<String?>(null) }
-    var hasKey by remember { mutableStateOf(prefs.groqKey.isNotBlank()) }
+    var hasKey by remember { mutableStateOf(prefs.geminiKey.isNotBlank()) }
     var testing by remember { mutableStateOf(false) }
     var wake by remember { mutableStateOf(prefs.wakeEnabled) }
     var sens by remember { mutableFloatStateOf(prefs.sensitivity) }
@@ -83,11 +83,11 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
             Icon(Icons.Rounded.Close, "Close", tint = p.dim, modifier = Modifier.size(42.dp).clip(CircleShape).background(p.surface).pressable(a.close).padding(10.dp))
         }
 
-        Group("Groq · fast brain", if (hasKey) "Connected" else "Not set up", if (hasKey) p.ok else p.warn) {
-            Text("Nebula thinks with Groq's free AI. Paste your key from console.groq.com (starts with gsk_).", style = MaterialTheme.typography.bodySmall, color = p.dim)
+        Group("Gemini · Nebula's brain and voice", if (hasKey) "Connected" else "Not set up", if (hasKey) p.ok else p.warn) {
+            Text("Nebula thinks, listens and speaks with Google's Gemini. Paste your key from aistudio.google.com (starts with AIza). It stays on this phone.", style = MaterialTheme.typography.bodySmall, color = p.dim)
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
-                if (key.isEmpty()) Text(if (hasKey) "Replace key…" else "gsk_…", color = p.faint, style = MaterialTheme.typography.bodyMedium)
+                if (key.isEmpty()) Text(if (hasKey) "Replace key…" else "AIza…", color = p.faint, style = MaterialTheme.typography.bodyMedium)
                 BasicTextField(key, { key = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
             }
@@ -99,7 +99,6 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
                 Text("Get a free key ›", style = MaterialTheme.typography.labelLarge, color = p.flame, modifier = Modifier.pressable(a.getKey))
             }
             keyStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 10.dp)) }
-            BackupKeys(prefs)
         }
 
         IntelligenceGroup(prefs)
@@ -216,47 +215,8 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
 
 // ---------------------------------------------------------------------- backup keys
 
-@Composable
-private fun BackupKeys(prefs: NebulaPrefs) {
-    val p = Pal
-    var open by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    var count by remember { mutableStateOf(prefs.groqExtraKeys.size) }
-    var note by remember { mutableStateOf<String?>(null) }
-    Spacer(Modifier.height(14.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Backup keys", style = MaterialTheme.typography.bodyLarge)
-            Text(if (count == 0) "Add more Groq keys: when one runs out for the day, Nebula switches automatically."
-                else "$count backup key${if (count > 1) "s" else ""} · using key ${prefs.activeKeyNumber} of ${prefs.allGroqKeys.size}",
-                style = MaterialTheme.typography.bodySmall, color = p.dim)
-        }
-        Text(if (open) "Done" else if (count == 0) "Add" else "Edit", style = MaterialTheme.typography.labelLarge, color = p.flame,
-            modifier = Modifier.padding(start = 10.dp).pressable({ open = !open; note = null }))
-    }
-    if (open) {
-        Box(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
-            if (text.isEmpty()) Text("Paste one key per line (gsk_…)", color = p.faint, style = MaterialTheme.typography.bodyMedium)
-            BasicTextField(text, { text = it }, visualTransformation = PasswordVisualTransformation(), minLines = 2,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
-        }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Btn("Add keys", primary = true) {
-                val fresh = text.split(Regex("[\\s,]+")).map { NebulaPrefs.cleanKey(it) }.filter { it.length >= 20 }
-                if (fresh.isEmpty()) { note = "Paste at least one full key."; return@Btn }
-                prefs.groqExtraKeys = prefs.groqExtraKeys + fresh; count = prefs.groqExtraKeys.size; text = ""
-                note = "Added ${fresh.size}. Tip: make each key in a different Groq account — limits are per account."
-            }
-            if (count > 0) Btn("Remove all") { prefs.groqExtraKeys = emptyList(); count = 0; note = "Backup keys removed." }
-        }
-        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 8.dp)) }
-    }
-}
-
 // ---------------------------------------------------------------------- voice
 
-private val VoiceModels = listOf("canopylabs/orpheus-v1-english" to "Orpheus English", "canopylabs/orpheus-arabic-saudi" to "Orpheus Arabic")
-private val Voices = listOf("troy" to "Troy", "austin" to "Austin", "daniel" to "Daniel", "autumn" to "Autumn", "diana" to "Diana", "hannah" to "Hannah")
 
 @Composable
 private fun VoiceGroup(prefs: NebulaPrefs) {
@@ -264,8 +224,7 @@ private fun VoiceGroup(prefs: NebulaPrefs) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var engine by remember { mutableStateOf(prefs.voiceEngine) }
-    var voice by remember { mutableStateOf(prefs.groqVoice) }
-    var model by remember { mutableStateOf(prefs.groqVoiceModel) }
+    var voice by remember { mutableStateOf(prefs.liveVoice) }
     var eleven by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf(false) }
@@ -282,27 +241,22 @@ private fun VoiceGroup(prefs: NebulaPrefs) {
         }
     }
 
-    Group("Voice", when (engine) { "groq" -> "Natural"; "eleven" -> "ElevenLabs"; else -> "Phone" }, p.ok) {
+    Group("Voice", when (engine) { "gemini" -> "Natural"; "eleven" -> "ElevenLabs"; else -> "Phone" }, p.ok) {
         Text("How Nebula sounds when it talks back.", style = MaterialTheme.typography.bodySmall, color = p.dim)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("groq" to "Natural (free)", "eleven" to "ElevenLabs", "system" to "Phone voice").forEach { (v, l) ->
+            listOf("gemini" to "Natural", "eleven" to "ElevenLabs", "system" to "Phone voice").forEach { (v, l) ->
                 Chip(l, engine == v) { engine = v; prefs.voiceEngine = v; status = null }
             }
         }
         when (engine) {
-            "groq" -> {
-                Text("Human-sounding speech from Groq's Orpheus voices, using your Groq key. First time only: open console.groq.com → Playground, choose the Orpheus model and accept its terms.",
+            "gemini" -> {
+                Text("Nebula's own natural voice from Gemini, the same one as Live, using your Gemini key.",
                     style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 10.dp))
                 Text("Voice", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
                 Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Voices.forEach { (v, l) -> Chip(l, voice == v) { voice = v; prefs.groqVoice = v } }
+                    listOf("Charon", "Puck", "Kore", "Aoede", "Fenrir", "Leda", "Orus", "Zephyr").forEach { v -> Chip(v, voice == v) { voice = v; prefs.liveVoice = v; status = null } }
                 }
-                Text("Model", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    VoiceModels.forEach { (v, l) -> Chip(l, model == v) { model = v; prefs.groqVoiceModel = v; status = null } }
-                }
-                Text(model, style = MaterialTheme.typography.labelMedium, color = p.faint, modifier = Modifier.padding(top = 6.dp))
             }
             "eleven" -> {
                 Text("Paste a free ElevenLabs API key (elevenlabs.io → Profile → API keys). Kept only on this phone.",
@@ -887,11 +841,10 @@ private fun IntelligenceGroup(prefs: NebulaPrefs) {
     var mode by remember { mutableStateOf(prefs.intelMode) }
     var voice by remember { mutableStateOf(prefs.liveVoice) }
     var liveModel by remember { mutableStateOf(prefs.liveModel) }
-    Group("Rovian Intelligence 26.4", listOfNotNull("Groq".takeIf { prefs.groqKey.isNotBlank() }, "Gemini".takeIf { hasGem }, "OpenAI".takeIf { hasOai }).joinToString(" · ").ifBlank { "No keys" }, p.dim) {
-        Text("Nebula routes each request to the best model you have a key for: fast chat on Groq, reasoning and vision on Gemini or OpenAI, Live and images on Gemini.",
+    Group("Rovian Intelligence 26.4", listOfNotNull("Gemini".takeIf { hasGem }, "OpenAI".takeIf { hasOai }).joinToString(" · ").ifBlank { "No keys" }, p.dim) {
+        Text("Gemini does everything: chat, thinking, vision, hearing, Nebula's voice, Live and images. OpenAI is optional: it steps in if Gemini can't answer, and makes OpenAI images.",
             style = MaterialTheme.typography.bodySmall, color = p.dim)
-        KeyField("Gemini API key", "From aistudio.google.com · powers Live, images and vision", hasGem, gem, { gem = it }) { prefs.geminiKey = gem; gem = ""; hasGem = prefs.geminiKey.isNotBlank() }
-        KeyField("OpenAI API key", "From platform.openai.com · reasoning and images", hasOai, oai, { oai = it }) { prefs.openaiKey = oai; oai = ""; hasOai = prefs.openaiKey.isNotBlank() }
+        KeyField("OpenAI API key", "Optional · from platform.openai.com · backup brain and images", hasOai, oai, { oai = it }) { prefs.openaiKey = oai; oai = ""; hasOai = prefs.openaiKey.isNotBlank() }
         Text("Model choice", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("auto" to "Auto", "fast" to "Fast", "reasoning" to "Think").forEach { (k, l) -> Chip(l, selected = mode == k) { mode = k; prefs.intelMode = k } }

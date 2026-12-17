@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
             previewSound = { ring -> player?.release(); player = Sounds.preview(this, ring) },
             setDefaultSound = ::setDefaultSound,
             setTheme = { t -> prefs.theme = t; theme = t },
-            getKey = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.groq.com/keys"))) } },
+            getKey = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) } },
             version = version,
         )
 

@@ -5,7 +5,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import com.nebula.assistant.agent.GroqClient
+import com.nebula.assistant.agent.AiClient
 import com.nebula.assistant.data.NebulaPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -64,7 +64,7 @@ object Names {
 
     /** Asks the AI for spellings that make a text-to-speech voice say the name like the user does. */
     suspend fun suggest(prefs: NebulaPrefs, name: String, heard: List<String>): List<String> {
-        val groq = GroqClient(prefs)
+        val ai = AiClient(prefs)
         val msg = JSONArray()
             .put(JSONObject().put("role", "system").put("content",
                 "You help a text-to-speech voice pronounce a person's name correctly. Reply with JSON only: {\"spellings\":[...]} " +
@@ -72,7 +72,7 @@ object Names {
             .put(JSONObject().put("role", "user").put("content",
                 "The name is written \"$name\". When the person said it 5 times, speech recognition heard: ${heard.joinToString(", ") { "\"$it\"" }}. " +
                     "Give respellings that an English voice would read aloud the way the person says it."))
-        val r = groq.chat(msg, null, effort = "low")
+        val r = ai.chat(msg, null, effort = "low")
         val text = r.message.optString("content")
         val json = Regex("\\{[\\s\\S]*\\}").find(text)?.value ?: return listOf(name)
         val arr = runCatching { JSONObject(json).getJSONArray("spellings") }.getOrNull() ?: return listOf(name)
