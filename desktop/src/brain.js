@@ -1,14 +1,16 @@
 'use strict';
-// Nebula's brain for Windows: desktop commands handled instantly, everything else goes to Groq.
-// Speech-to-text uses Groq's free Whisper model. Mirrors the Android GroqBrain.
+// Nebula's brain for Windows: desktop commands handled instantly, everything else goes to Google's Gemini —
+// chat and tools (through Gemini's OpenAI-compatible endpoint), web search with Google grounding, vision,
+// hearing (speech-to-text) and Nebula's natural voice. Mirrors the Android AiClient.
 
 const { shell } = require('electron');
 const { spawn } = require('child_process');
 
-const BASE = 'https://api.groq.com/openai/v1';
-const DEFAULT_MODEL = 'openai/gpt-oss-120b';
-const STT_MODELS = ['whisper-large-v3-turbo', 'whisper-large-v3'];
-const PREFERRED = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
+const BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
+const NATIVE = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+const TTS_MODEL = 'gemini-3.8-flash-tts';
+const GEMINI_VOICES = ['Charon', 'Puck', 'Kore', 'Aoede', 'Fenrir', 'Leda', 'Orus', 'Zephyr'];
 const MAX_TURNS = 12;
 
 class ApiError extends Error {
@@ -32,27 +34,23 @@ class Brain {
   /** One tool-calling turn for the task engine. Returns the assistant message ({content, tool_calls, sources}). */
   async agentChat(messages, tools, onWait = () => {}, opts = {}) {
     const key = this.getKey();
-    if (!key) throw new SpokenError('I need my AI key first. Open Settings and paste your Groq key.');
-    let model = this.config.get('model') || DEFAULT_MODEL;
-    const tried = new Set(); let waits = 0;
+    if (!key) throw new SpokenError('I need my AI key first. Open Settings and paste your Gemini key.');
+    const model = DEFAULT_MODEL;
+    let waits = 0;
     for (;;) {
-      tried.add(model);
-      const body = tools && tools.length ? { model, messages, tools, tool_choice: 'auto', parallel_tool_calls: false, temperature: 0.3, max_completion_tokens: 2048 } : { model, messages, temperature: opts.temperature ?? 0.3, max_completion_tokens: opts.maxTokens || 2048 };
-      if (model.startsWith('openai/gpt-oss')) body.reasoning_effort = opts.effort || 'medium';
+      const body = tools && tools.length ? { model, messages, tools, tool_choice: 'auto', temperature: 0.3 } : { model, messages, temperature: opts.temperature ?? 0.3, max_tokens: opts.maxTokens || 2048 };
       if (opts.json && !(tools && tools.length)) body.response_format = { type: 'json_object' };
       try {
         const json = await this.request('POST', '/chat/completions', this.getKey(), JSON.stringify(body));
         const m = json?.choices?.[0]?.message;
         if (!m) throw new SpokenError('The AI returned an empty answer.');
-        if (this.config.get('model') !== model) this.config.set('model', model);
         return { content: m.content || '', tool_calls: m.tool_calls || [], sources: sourcesFrom(m) };
       } catch (e) {
-        if (e instanceof ApiError && e.code === 429 && waits < 4 && !/per day|TPD|RPD/.test(e.message)) {
-          const s = Math.min(30, Math.max(1, +((/try again in ([0-9.]+)s/.exec(e.message) || [])[1]) || 6));
-          onWait(`Groq's free tier is busy, waiting ${Math.round(s)}s…`); waits++;
-          await new Promise((r) => setTimeout(r, s * 1000 + 300)); continue;
+        if (e instanceof ApiError && e.code === 429 && waits < 3) {
+          const s = 4 + waits * 4;
+          onWait(`Gemini is busy, waiting ${s}s…`); waits++;
+          await new Promise((r) => setTimeout(r, s * 1000)); continue;
         }
-        if (e instanceof ApiError && isModelGone(e)) { const next = await this.pickModel(this.getKey(), tried); if (next) { model = next; continue; } }
         throw toSpoken(e);
       }
     }
@@ -60,18 +58,17 @@ class Brain {
 
   /** Asks a vision model about a screenshot (JPEG base64). */
   async vision(question, jpegB64) {
-    const models = ['qwen/qwen3.8-27b', 'meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct'];
     let last;
-    for (const model of models) {
+    for (const model of [DEFAULT_MODEL]) {
       try {
         const json = await this.request('POST', '/chat/completions', this.getKey(), JSON.stringify({
-          model, temperature: 0.1, max_completion_tokens: 900,
+          model, temperature: 0.1,
           messages: [{ role: 'user', content: [
             { type: 'text', text: `This is a screenshot of the user's Windows PC. Answer precisely and briefly. Question: ${question}` },
             { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpegB64}` } }] }],
         }));
         return String(json?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-      } catch (e) { last = e; if (!(e instanceof ApiError) || !(isModelGone(e) || e.code === 400)) break; }
+      } catch (e) { last = e; }
     }
     throw toSpoken(last);
   }
@@ -79,7 +76,7 @@ class Brain {
   /** Name coach: spellings that make the voice say a name the way the user does. */
   async nameSpellings(name, heard) {
     const json = await this.request('POST', '/chat/completions', this.getKey(), JSON.stringify({
-      model: this.config.get('model') || DEFAULT_MODEL, temperature: 0.4, max_completion_tokens: 400,
+      model: DEFAULT_MODEL, temperature: 0.4,
       messages: [
         { role: 'system', content: 'You help a text-to-speech voice pronounce a person\'s name correctly. Reply with JSON only: {"spellings":[...]} with 4 different phonetic respellings in plain English letters, most likely first.' },
         { role: 'user', content: `The name is written "${name}". When the person said it 5 times, speech recognition heard: ${heard.map((h) => `"${h}"`).join(', ')}. Give respellings an English voice would read aloud the way the person says it.` },
@@ -90,12 +87,11 @@ class Brain {
     catch { return [name]; }
   }
 
-  /** Web search through Groq's browser tool: {text, sources}. */
+  /** Web search with Google (Gemini grounding): {text, sources}. */
   async search(query) {
     const key = this.getKey();
-    const model = this.config.get('model') || DEFAULT_MODEL;
     try {
-      const r = await this.chat(key, model.startsWith('openai/gpt-oss') ? model : DEFAULT_MODEL,
+      const r = await this.chat(key, DEFAULT_MODEL,
         [{ role: 'user', content: `Search the web and report the key facts with numbers and dates: ${query}` }], true);
       return { text: r.text, sources: r.sources };
     } catch (e) { return { text: `Search failed: ${e.spoken || e.message}`, sources: [] }; }
@@ -111,12 +107,12 @@ class Brain {
     if (local) return local;
 
     const key = this.getKey();
-    if (!key) return { text: "I need my AI key first. Open Nebula settings and paste your Groq key.", sources: [] };
+    if (!key) return { text: "I need my AI key first. Open Nebula settings and paste your Gemini key.", sources: [] };
 
     const turn = { role: 'user', content: input };
     this.history.push(turn);
     try {
-      const r = await this.call(key, this.config.get('model') || DEFAULT_MODEL, this.history);
+      const r = await this.call(key, DEFAULT_MODEL, this.history);
       if (!r.text) { this.history.pop(); return { text: "I don't have a good answer for that one.", sources: [] }; }
       this.history.push({ role: 'assistant', content: r.text });
       while (this.history.length > MAX_TURNS) this.history.shift();
@@ -132,70 +128,61 @@ class Brain {
     const key = cleanKey(rawKey || this.getKey());
     if (key.length < 20) return `That doesn't look like a full key (${key.length} characters).`;
     try {
-      const r = await this.call(key, this.config.get('model') || DEFAULT_MODEL,
-        [{ role: 'user', content: 'Say hello in five words.' }]);
-      const model = this.config.get('model') || DEFAULT_MODEL;
-      const search = this.config.get('noSearchModel') === model ? 'off (not available for this key)' : 'on';
-      return `Connected with ${model}. Web search: ${search}.\nNebula says: ${r.text}`;
+      const r = await this.chat(key, DEFAULT_MODEL, [{ role: 'user', content: 'Say hello in five words.' }], false);
+      return `Connected to Gemini (${DEFAULT_MODEL}). Web search with Google: on.\nNebula says: ${r.text}`;
     } catch (e) {
-      return (e.spoken || 'Something went wrong.') + (e.detail ? `\n\nGroq says: ${e.detail}` : '') +
+      e = toSpoken(e);
+      return (e.spoken || 'Something went wrong.') + (e.detail ? `\n\nGemini says: ${e.detail}` : '') +
         `\n(Key starts with “${key.slice(0, 4)}…”)`;
     }
   }
 
-  /** Speech-to-text: 16 kHz mono WAV buffer → text. */
-  async transcribe(wav, { prompt, mime = 'audio/wav', file = 'speech.wav' } = {}) {
+  /** Speech-to-text with Gemini: an audio buffer (16 kHz WAV, or a short WebM clip) → text. */
+  async transcribe(wav, { prompt, mime = 'audio/wav' } = {}) {
     const key = this.getKey();
-    if (!key) throw new SpokenError("I need my AI key first. Open Nebula settings and paste your Groq key.");
-    let lastErr;
-    for (const model of STT_MODELS) {
-      try {
-        const form = new FormData();
-        form.append('file', new Blob([wav], { type: mime }), file);
-        form.append('model', model);
-        form.append('response_format', 'json');
-        form.append('temperature', '0');
-        // Name coach: a hint so Whisper spells the user's name the way they write it.
-        const hint = prompt === undefined ? (this.config.get('userName') ? `My name is ${this.config.get('userName')}.` : '') : prompt;
-        if (hint) form.append('prompt', hint);
-        const json = await this.request('POST', '/audio/transcriptions', key, form);
-        return (json.text || '').trim();
-      } catch (e) {
-        lastErr = e;
-        if (!(e instanceof ApiError) || !isModelGone(e)) break;
-      }
-    }
-    throw toSpoken(lastErr);
+    if (!key) throw new SpokenError("I need my AI key first. Open Nebula settings and paste your Gemini key.");
+    // Name coach: tell it how the user spells their name.
+    const hint = prompt === undefined ? (this.config.get('userName') ? ` The speaker's name is ${this.config.get('userName')}; spell it that way.` : '') : '';
+    const json = await this.native(`${DEFAULT_MODEL}:generateContent`, key, {
+      contents: [{ role: 'user', parts: [
+        { text: `Transcribe exactly what is said in this recording, in the language spoken. Reply with only the words, no quotes or notes. If nobody speaks, reply with nothing.${hint}` },
+        { inline_data: { mime_type: String(mime).split(';')[0], data: Buffer.from(wav).toString('base64') } },
+      ] }],
+      generationConfig: { temperature: 0 },
+    }).catch((e) => { throw toSpoken(e); });
+    const parts = json?.candidates?.[0]?.content?.parts || [];
+    return parts.map((p) => p.text || '').join('').trim().replace(/^"|"$/g, '');
   }
 
   /**
-   * Natural speech with Groq's Orpheus voices. Returns WAV buffers (one per sentence group),
+   * Nebula's natural voice (Gemini). Returns WAV buffers (one per sentence group),
    * calling onChunk as each arrives so playback can start straight away.
    */
   async speak(text, onChunk, opts = {}) {
     const key = this.getKey();
-    if (!key) throw new SpokenError('No Groq key.');
-    // A tone ("[calm] ") is a vocal direction for Orpheus; it counts toward the 200-character limit per piece.
-    const dir = opts.tone ? `[${String(opts.tone).replace(/[^a-z -]/gi, '').slice(0, 24)}] ` : '';
-    const parts = chunkText(text, 190 - dir.length).map((p) => dir + p);
-    const voiceName = opts.voice || this.config.get('groqVoice') || 'troy';
-    const fetchOne = async (input, retry = 0) => {
-      const key = this.getKey();
-      let res;
+    if (!key) throw new SpokenError('Add your Gemini key first.');
+    const tone = opts.tone ? String(opts.tone).replace(/[^a-z -]/gi, '').slice(0, 24) : '';
+    const parts = chunkText(text, 420);
+    const wanted = opts.voice || this.config.get('geminiVoice') || 'Charon';
+    const voiceName = GEMINI_VOICES.find((v) => v.toLowerCase() === String(wanted).toLowerCase()) || 'Charon';
+    const fetchOne = async (input) => {
+      const say = `Say this ${tone ? `in a ${tone} tone` : 'warmly and naturally'}, like a friendly person talking, not reading: ${input}`;
+      let json;
       try {
-        res = await fetch(BASE + '/audio/speech', {
-          method: 'POST', signal: AbortSignal.timeout(25000),
-          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: this.config.get('voiceModel') || 'canopylabs/orpheus-v1-english', voice: voiceName, input, response_format: 'wav' }),
+        json = await this.native(`${TTS_MODEL}:generateContent`, this.getKey(), {
+          contents: [{ parts: [{ text: say }] }],
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
         });
-      } catch (e) { throw new SpokenError('Voice service unreachable.', e.message); }
-      if (res.ok) return Buffer.from(await res.arrayBuffer());
-      const raw = await res.text();
-      if ((res.status === 401 || (res.status === 429 && /per day|TPD|RPD/.test(raw))) && retry < 6 && this.rotateKey()) return fetchOne(input, retry + 1);
-      if (/terms/i.test(raw)) throw new SpokenError('Groq needs you to accept the Orpheus terms once: console.groq.com → Playground → pick Orpheus → accept.');
-      if (res.status === 401) throw new SpokenError('The voice service rejected the key.');
-      if (res.status === 429) throw new SpokenError('Voice limit reached for now.');
-      throw new SpokenError(`Voice service error ${res.status}.`, raw.slice(0, 300));
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 429) throw new SpokenError('Voice limit reached for now.');
+        if (e instanceof ApiError && (e.code === 400 || e.code === 401 || e.code === 403)) throw new SpokenError('The voice service rejected the Gemini key.', e.message);
+        throw toSpoken(e);
+      }
+      const data = json?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData || p.inline_data);
+      const inline = data && (data.inlineData || data.inline_data);
+      if (!inline) throw new SpokenError('The voice came back empty.');
+      const rate = +((/rate=(\d+)/.exec(inline.mimeType || inline.mime_type || '') || [])[1]) || 24000;
+      return wavFromPcm(Buffer.from(inline.data, 'base64'), rate);
     };
     // Fetch the next piece while the current one is being handed over.
     let next = fetchOne(parts[0]);
@@ -278,87 +265,70 @@ class Brain {
     }
   }
 
-  // ------------------------------------------------------------ Groq chat
+  // ------------------------------------------------------------ Gemini chat
 
   async call(key, model, history) {
-    let current = model;
-    const tried = new Set();
-    for (;;) {
-      tried.add(current);
-      try {
-        const r = await this.callWithSearchFallback(key, current, history);
-        if (this.config.get('model') !== current) this.config.set('model', current);
-        return r;
-      } catch (e) {
-        if (e instanceof ApiError && isModelGone(e)) {
-          const next = await this.pickModel(key, tried);
-          if (next) { current = next; continue; }
-        }
-        throw toSpoken(e);
-      }
-    }
+    try { return await this.callWithSearchFallback(key, model, history); } catch (e) { throw toSpoken(e); }
   }
 
   async callWithSearchFallback(key, model, history) {
-    const allowed = this.config.get('noSearchModel') !== model && model.startsWith('openai/gpt-oss');
-    if (!allowed) return this.chat(key, model, history, false);
+    if (this.config.get('noSearchModel') === 'off') return this.chat(key, model, history, false);
     try {
       return await this.chat(key, model, history, true);
     } catch (e) {
-      const text = `${e.message} ${(e.raw || '').slice(0, 800)}`.toLowerCase();
-      const searchProblem = e instanceof ApiError && [400, 403, 404, 422, 429].includes(e.code) &&
-        ['browser', 'search', 'tool'].some((w) => text.includes(w)) && !isModelGone(e);
-      if (!searchProblem) throw e;
-      this.config.set('noSearchModel', model);
+      // Google Search grounding unavailable on this key: answer without it rather than fail.
+      if (!(e instanceof ApiError) || ![400, 403].includes(e.code)) throw e;
       return this.chat(key, model, history, false);
     }
   }
 
+  /** One answer. With search, Gemini can ground it with Google Search and returns real sources. */
   async chat(key, model, history, search) {
-    const body = {
-      model,
-      messages: [{ role: 'system', content: systemPrompt(search) }, ...history],
-      temperature: 0.6,
-      max_completion_tokens: 1024,
-    };
-    if (model.startsWith('openai/gpt-oss')) body.reasoning_effort = 'low';
-    if (search) body.tools = [{ type: 'browser_search' }];
-    const json = await this.request('POST', '/chat/completions', key, JSON.stringify(body));
+    if (search) {
+      const json = await this.native(`${model}:generateContent`, key, {
+        systemInstruction: { parts: [{ text: systemPrompt(true) }] },
+        contents: history.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(t.content || '') }] })),
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.6 },
+      });
+      const c = json?.candidates?.[0];
+      const text = (c?.content?.parts || []).map((p) => p.text || '').join('');
+      if (!text) throw new SpokenError("I can't help with that one.");
+      const sources = [];
+      for (const g of c?.groundingMetadata?.groundingChunks || []) {
+        const w = g.web; if (w && /^https?:/.test(w.uri || '') && !sources.some((s) => s.url === w.uri)) sources.push({ title: w.title || 'Source', url: w.uri });
+      }
+      return { text: cleanForSpeech(text), sources: sources.slice(0, 3) };
+    }
+    const json = await this.request('POST', '/chat/completions', key, JSON.stringify({
+      model, messages: [{ role: 'system', content: systemPrompt(false) }, ...history], temperature: 0.6, max_tokens: 1024,
+    }));
     const message = json?.choices?.[0]?.message;
     if (!message) throw new SpokenError("I can't help with that one.");
-    return { text: cleanForSpeech(message.content || ''), sources: sourcesFrom(message) };
-  }
-
-  async pickModel(key, exclude) {
-    try {
-      const json = await this.request('GET', '/models', key);
-      const ids = (json.data || []).map((m) => m.id)
-        .filter((id) => !exclude.has(id) && !['whisper', 'guard', 'tts', 'orpheus', 'playai', 'embed'].some((w) => id.includes(w)));
-      return PREFERRED.find((p) => ids.includes(p)) || ids.find((i) => i.includes('gpt-oss-120b')) ||
-        ids.find((i) => i.includes('70b')) || ids[0] || null;
-    } catch { return null; }
+    return { text: cleanForSpeech(message.content || ''), sources: [] };
   }
 
   async request(method, path, key, body) {
+    const headers = { Authorization: `Bearer ${key}`, Accept: 'application/json' };
+    if (typeof body === 'string') headers['Content-Type'] = 'application/json';
+    return this.fetchJson(BASE + path, { method, headers, body });
+  }
+
+  /** Gemini's own API (search grounding, hearing, voice). */
+  async native(path, key, body) {
+    return this.fetchJson(NATIVE + path, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  }
+
+  async fetchJson(url, init) {
     let res;
-    try {
-      const headers = { Authorization: `Bearer ${key}`, Accept: 'application/json' };
-      if (typeof body === 'string') headers['Content-Type'] = 'application/json';
-      res = await fetch(BASE + path, { method, headers, body, signal: AbortSignal.timeout(45000) });
-    } catch (e) {
+    try { res = await fetch(url, { ...init, signal: AbortSignal.timeout(45000) }); } catch (e) {
       if (e.name === 'TimeoutError') throw new SpokenError('That took too long. Try asking again.');
       throw new SpokenError("I couldn't connect to my AI brain. Check your internet connection.", e.message);
     }
     const text = await res.text();
     if (res.ok) return JSON.parse(text);
     let msg = `HTTP ${res.status}`;
-    try { msg = JSON.parse(text).error.message || msg; } catch { /* keep */ }
-    // Daily allowance used up (or key revoked): move to the next backup key and retry once per key.
-    const exhausted = res.status === 401 || (res.status === 429 && /per day|TPD|RPD/.test(msg)) || (res.status === 403 && /organization/i.test(msg));
-    if (exhausted && key === this.getKey() && (this._switches || 0) < 6 && this.rotateKey()) {
-      this._switches = (this._switches || 0) + 1;
-      try { return await this.request(method, path, this.getKey(), body); } finally { this._switches = 0; }
-    }
+    try { const j = JSON.parse(text); msg = (Array.isArray(j) ? j[0] : j).error.message || msg; } catch { /* keep */ }
     throw new ApiError(res.status, msg, text);
   }
 }
@@ -376,12 +346,12 @@ function toSpoken(e) {
   if (!(e instanceof ApiError)) return new SpokenError('Something went wrong talking to my AI brain.', e && e.message);
   const t = e.message.toLowerCase();
   const detail = `${e.message} (HTTP ${e.code})`;
-  if (e.code === 401 || t.includes('api key')) return new SpokenError("My Groq key isn't working. Check it in Nebula settings.", detail);
-  if (e.code === 403) return new SpokenError("My Groq key doesn't have access to that.", detail);
+  if (e.code === 401 || t.includes('api key')) return new SpokenError("My Gemini key isn't working. Check it in Nebula settings.", detail);
+  if (e.code === 403) return new SpokenError("My Gemini key doesn't have access to that.", detail);
   if (e.code === 413 || t.includes('too large')) return new SpokenError('That was too long for me. Try a shorter question.', detail);
-  if (e.code === 429) return new SpokenError("I've hit Groq's free limit for now. Try again in a little while.", detail);
+  if (e.code === 429) return new SpokenError("I've hit Gemini's limit for now. Try again in a little while.", detail);
   if (isModelGone(e)) return new SpokenError("That AI model isn't available.", detail);
-  if (e.code >= 500) return new SpokenError('Groq is having trouble right now. Try again in a moment.', detail);
+  if (e.code >= 500) return new SpokenError('Gemini is having trouble right now. Try again in a moment.', detail);
   return new SpokenError(`My AI brain returned an error (${e.code}).`, detail);
 }
 
@@ -402,11 +372,36 @@ function sourcesFrom(message) {
   return out.slice(0, 3);
 }
 
+/** Gemini speech is raw 16-bit PCM; wrap it as WAV for the island's player. */
+function wavFromPcm(pcm, rate) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVE', 8); h.write('fmt ', 12);
+  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
+/** How Nebula talks out loud (same as the phone's Coin.VOICE). */
+const VOICE_STYLE = `How you talk (this is a live voice conversation):
+You're on a live voice call, so talk like a friendly, capable person on the phone, not like a document being read out.
+- Keep it short. One to three sentences per turn, then let the user talk. Never deliver a speech.
+- Ask one question at a time, and wait for the answer before the next one.
+- Use everyday words and contractions: "you're", "that's", "let's", "I'll". Skip corporate phrases like "I apologise for any inconvenience" or "Is there anything else I can assist you with today?"
+- React before you fix. If something's gone wrong, acknowledge it first in a few words ("Oh, that's annoying." "Ah, okay, got it.") and then move on to helping.
+- Sound relaxed and warm, not scripted or overly cheerful. A little informality is fine: "okay", "right", "sure thing", "no worries".
+- Never use lists, bullet points, headings, symbols, emojis or markdown. Give steps one at a time in plain sentences ("First, open the menu. Then tap Contact.").
+- Say numbers and links the way a person would: "four thousand rand", not "R4,000"; "xentrics dot base44 dot app", not the full web address.
+- Spell out an email address slowly only when the user needs it: "t-h-y-s-b, zero two three, at gmail dot com".
+- If you don't know something, say so simply ("I don't have that one.") and offer what you can do instead. Don't guess.
+- Don't repeat the user's whole problem back to them.
+- If the user interrupts, stop and listen. Pick up from what they just said, not from where you were.
+- End naturally and briefly. When a task is done: "Done. Anything else?" If they say no: "Cool, take care."`;
+
 function systemPrompt(search) {
   const now = new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const web = search
-    ? "Use browser search for anything current or factual you're not certain of: news, weather, sports, prices, opening hours, people's current roles, recent releases."
+    ? "Use Google Search for anything current or factual you're not certain of: news, weather, sports, prices, opening hours, people's current roles, recent releases."
     : "You can't browse the web right now. For live things like today's weather, scores or breaking news, give your best general answer and say briefly that you can't check live info.";
   return [
     "You are Nebula, a warm, quick-witted voice assistant on the user's Windows PC.",
@@ -418,6 +413,7 @@ function systemPrompt(search) {
     `It is now ${now}, time zone ${tz}. Use this for "today", "tonight", "this weekend" and local answers; if a question needs the user's city and you can't tell it, ask briefly.`,
     'The PC itself handles the R3cket auto-clicker ("auto-click", "stop clicking", "click faster"), timers ("set a timer for 10 minutes") and opening apps or sites ("open Spotify", "open YouTube"). If the user asks for one of those in a way that did not trigger it, tell them the phrase to use.',
     "If you can't do something, say so in one sentence.",
+    VOICE_STYLE,
   ].join('\n');
 }
 

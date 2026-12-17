@@ -319,7 +319,7 @@ class McpHub extends EventEmitter {
   }
 }
 
-/** Groq/OpenAI function schemas must be an object schema; strip things some APIs reject. */
+/** Gemini/OpenAI function schemas must be an object schema; strip things some APIs reject. */
 function cleanSchema(s) {
   const o = s && typeof s === 'object' ? JSON.parse(JSON.stringify(s)) : {};
   if (o.type !== 'object') return { type: 'object', properties: {} };

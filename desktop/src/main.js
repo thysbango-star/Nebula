@@ -64,10 +64,9 @@ const DEFAULTS = {
   islandMode: 'always', // 'always' | 'active'
   model: '',
   noSearchModel: '',
-  groqKeyEnc: '',
-  voiceEngine: 'groq',   // 'groq' (natural Orpheus voice) | 'system' (Windows voice)
-  groqVoice: 'troy',
-  voiceModel: 'canopylabs/orpheus-v1-english',
+  geminiKeyEnc: '',
+  voiceEngine: 'gemini', // 'gemini' (Nebula's natural Gemini voice) | 'system' (Windows voice)
+  geminiVoice: 'Charon',
   islandScale: 1,        // 0.7 – 1.5
   islandX: 0,            // px from centre
   islandY: 0,            // px down from the top
@@ -81,8 +80,6 @@ const DEFAULTS = {
   crosshairHotkey: 'Ctrl+Alt+X',
   userName: '', nameSayAs: '', nameHeardAs: [],
   screenShare: false,
-  groqExtraEnc: [],      // backup Groq keys (encrypted), used when the main one runs out for the day
-  activeKey: 0,
   theme: 'system',       // 'system' | 'light' | 'dark'
   currency: '',
   islandMusic: true,     // what's playing (Spotify, YouTube, any app using Windows' media controls), themed by its album art
@@ -101,6 +98,13 @@ const config = {
 };
 function loadConfig() {
   try { configData = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(CONFIG_PATH(), 'utf8')) }; } catch { /* first run */ }
+  // Groq is gone: Nebula runs on Gemini. Forget any Groq keys and Orpheus settings this PC still holds.
+  if ('groqKeyEnc' in configData || 'groqExtraEnc' in configData || configData.voiceEngine === 'groq') {
+    for (const k of ['groqKeyEnc', 'groqExtraEnc', 'activeKey', 'groqVoice', 'voiceModel']) delete configData[k];
+    if (configData.voiceEngine === 'groq') configData.voiceEngine = 'gemini';
+    configData.model = ''; configData.noSearchModel = '';
+    saveConfig();
+  }
 }
 function saveConfig() {
   try { fs.mkdirSync(path.dirname(CONFIG_PATH()), { recursive: true }); fs.writeFileSync(CONFIG_PATH(), JSON.stringify(configData, null, 2)); } catch { /* ignore */ }
@@ -117,30 +121,11 @@ function encrypt(key) {
   const buf = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : Buffer.from(key, 'utf8');
   return key ? buf.toString('base64') : '';
 }
-/** Main key + backups, in order. */
-function allKeys() {
-  return [decrypt(configData.groqKeyEnc), ...(configData.groqExtraEnc || []).map(decrypt)].filter((k) => k.length >= 20)
-    .filter((k, i, a) => a.indexOf(k) === i);
-}
-function getKey() { const all = allKeys(); return all.length ? all[(configData.activeKey || 0) % all.length] : ''; }
-/** Move to the next backup key (when one hits its daily limit). */
-function rotateKey() {
-  const n = allKeys().length;
-  if (n < 2) return false;
-  configData.activeKey = ((configData.activeKey || 0) + 1) % n; saveConfig();
-  log('switched to Groq key', configData.activeKey + 1);
-  return true;
-}
-function setExtraKeys(list) {
-  configData.groqExtraEnc = list.map(cleanKey).filter((k) => k.length >= 20).map(encrypt);
-  configData.activeKey = 0; saveConfig();
-}
+function getKey() { const k = decrypt(configData.geminiKeyEnc); return k.length >= 20 ? k : ''; }
 function setKey(raw) {
   const key = cleanKey(raw);
-  const buf = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : Buffer.from(key, 'utf8');
-  configData.groqKeyEnc = key ? buf.toString('base64') : '';
+  configData.geminiKeyEnc = key ? encrypt(key) : '';
   configData.noSearchModel = '';
-  configData.activeKey = 0;
   saveConfig();
 }
 
@@ -409,7 +394,7 @@ function onAudio(samples) {
 
 // ------------------------------------------------------------------ the conversation
 
-const brain = new Brain(config, getKey, rotateKey);
+const brain = new Brain(config, getKey);
 let store = null; let agent = null; let workspace = null; let wsWin = null;
 let voiceConv = null; // the chat that voice requests go into (kept for 10 minutes)
 
@@ -1027,7 +1012,7 @@ function forSpeech(text) {
 // ------------------------------------------------------------------ natural voice
 
 let voiceProblem = '';
-/** Speaks with Groq Orpheus (streamed sentence by sentence to the island); falls back to the Windows voice. */
+/** Speaks with Nebula's natural Gemini voice (streamed sentence by sentence to the island); falls back to the Windows voice. */
 async function speakOut(text, token) {
   text = forSpeech(text);
   const id = ++session.speechId;
@@ -1035,7 +1020,7 @@ async function speakOut(text, token) {
   if (configData.interruptOn !== false && session.voice && ears) {
     ears.postMessage({ type: 'barge', token, tuning: interrupt.tuning(configData.interruptSens ?? 0.5, true) });
   }
-  if (configData.voiceEngine === 'groq' && getKey()) {
+  if (configData.voiceEngine === 'gemini' && getKey()) {
     let sent = 0;
     try {
       await brain.speak(text, (buf, last) => {
@@ -1185,10 +1170,9 @@ function broadcastSettings() {
 }
 function settingsPayload() {
   return {
-    ...configData, groqKeyEnc: undefined, hasKey: !!getKey(), activeHotkey: registeredHotkey,
+    ...configData, geminiKeyEnc: undefined, hasKey: !!getKey(), activeHotkey: registeredHotkey,
     wakeStatus: !configData.wakeEnabled ? 'off' : wake ? 'listening' : (wakeError || 'starting'),
     voiceProblem, gaming: r3.gaming, game: r3.exe, helperProblem: helper.failed,
-    groqExtraEnc: undefined, keyCount: allKeys().length, activeKeyNumber: allKeys().length ? ((configData.activeKey || 0) % allKeys().length) + 1 : 0,
     dark: configData.theme === 'dark' || (configData.theme !== 'light' && nativeTheme.shouldUseDarkColors), platform: process.platform,
     version: app.getVersion(),
     update, updateProgress, lastCrash: lastCrash ? lastCrash.split('\n')[0].slice(0, 160) : '',
@@ -1335,9 +1319,8 @@ function wireIpc() {
   ipcMain.handle('settings:set', (_e, patch) => {
     const before = { ...configData };
     for (const [k, v] of Object.entries(patch || {})) {
-      if (k === 'groqKey') setKey(v);
-      else if (k === 'groqExtraKeys') setExtraKeys(Array.isArray(v) ? v : String(v || '').split(/\s+/));
-      else if (k in DEFAULTS && k !== 'groqKeyEnc') configData[k] = v;
+      if (k === 'geminiKey') setKey(v);
+      else if (k in DEFAULTS && k !== 'geminiKeyEnc') configData[k] = v;
     }
     saveConfig();
     if (before.sensitivity !== configData.sensitivity || before.wakeEnabled !== configData.wakeEnabled) { initWake(); updateEar(); }
@@ -1368,8 +1351,8 @@ function wireIpc() {
   // Voice preview in Settings: natural voice clips, or tell the page to use the Windows voice.
   ipcMain.handle('settings:voice-test', async () => {
     const line = "Hey, I'm Nebula. This is how I'll sound when we talk.";
-    if (configData.voiceEngine !== 'groq') return { clips: [], text: line };
-    if (!getKey()) return { clips: [], text: line, problem: 'Add your Groq key first.' };
+    if (configData.voiceEngine !== 'gemini') return { clips: [], text: line };
+    if (!getKey()) return { clips: [], text: line, problem: 'Add your Gemini key first.' };
     const clips = [];
     try { await brain.speak(line, (buf) => { clips.push(buf.toString('base64')); }); return { clips, text: line }; }
     catch (e) { voiceProblem = e.spoken || e.message; return { clips: [], text: line, problem: voiceProblem }; }
@@ -1383,7 +1366,7 @@ function wireIpc() {
     try { const list = await brain.nameSpellings(name, heard); return list.length ? list : [name]; } catch { return [name]; }
   });
   ipcMain.handle('settings:say', async (_e, text) => {
-    if (configData.voiceEngine !== 'groq' || !getKey()) return { clips: [], text };
+    if (configData.voiceEngine !== 'gemini' || !getKey()) return { clips: [], text };
     const clips = [];
     try { await brain.speak(text, (buf) => { clips.push(buf.toString('base64')); }); return { clips, text }; } catch (e) { return { clips: [], text, problem: e.spoken || e.message }; }
   });

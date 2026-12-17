@@ -609,7 +609,7 @@ function render() {
   const hints = $('hints');
   hints.innerHTML = '';
   if (!state.hasKey) {
-    const c = document.createElement('div'); c.className = 'chip link'; c.textContent = 'Add your Groq key in Settings ›';
+    const c = document.createElement('div'); c.className = 'chip link'; c.textContent = 'Add your Gemini key in Settings ›';
     c.onclick = () => api.send('open:settings'); hints.appendChild(c);
   } else {
     hints.insertAdjacentHTML('beforeend', `<div class="chip">Press <kbd>${state.hotkey}</kbd></div>`);

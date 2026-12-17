@@ -22,7 +22,7 @@ assert.strictEqual(addressed('ok researcher can you look', bs).name, 'Researcher
 assert.strictEqual(addressed('Content, write it up', bs).name, 'Content Writer', 'first word of a name is enough');
 assert.strictEqual(addressed('what do you all think', bs), null);
 assert.notDeepStrictEqual(voiceOf({}, 0), voiceOf({}, 1), 'bots get different default voices');
-assert.strictEqual(voiceOf({ voice: { voice: 'diana', tone: 'Calm' } }, 0).tone, 'calm');
+assert.strictEqual(voiceOf({ voice: { voice: 'Leda', tone: 'Calm' } }, 0).tone, 'calm');
 assert.strictEqual(voiceOf({ voice: { voice: 'nobody' } }, 2).voice, VOICES[2], 'unknown voices fall back');
 
 // ---------------------------------------------------------------- a real call

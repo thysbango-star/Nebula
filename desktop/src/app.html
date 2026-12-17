@@ -437,7 +437,7 @@ function renderChat() {
     $('chatBody').innerHTML = `<div class="home"><div class="glow"><i></i><i></i><i></i><i></i></div>
       <div class="hero"><svg id="bigMark" width="70" height="70" viewBox="0 0 60 60"></svg>
         <h2><span class="g">Nebula.</span> <span class="w">Your way</span></h2><p>Ask once — it gets done.<br>Documents, research, your apps.</p></div>
-      ${S.hasKey ? '' : '<div class="setup press" id="setupKey"><i></i><span>Add your free Groq key to switch on Nebula\'s brain</span><b>Set up</b></div>'}
+      ${S.hasKey ? '' : '<div class="setup press" id="setupKey"><i></i><span>Add your free Gemini key to switch on Nebula\'s brain</span><b>Set up</b></div>'}
       <div class="sugg">${SUGGESTIONS.map((s) => `<button class="card press" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
     drawMark($('bigMark'), 70);
     $('chatBody').querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => sendChat(b.dataset.s)));
@@ -598,8 +598,7 @@ function renderFiles() {
 }
 
 // ------------------------------------------------------------ settings
-const VOICES = [['troy', 'Troy'], ['austin', 'Austin'], ['daniel', 'Daniel'], ['autumn', 'Autumn'], ['diana', 'Diana'], ['hannah', 'Hannah']];
-const MODELS = [['canopylabs/orpheus-v1-english', 'Orpheus English'], ['canopylabs/orpheus-arabic-saudi', 'Orpheus Arabic']];
+const VOICES = ['Charon', 'Puck', 'Kore', 'Aoede', 'Fenrir', 'Leda', 'Orus', 'Zephyr'].map((v) => [v, v]);
 const setS = (patch) => api.invoke('settings:set', patch).then((d) => { S = d; renderSide(); return d; });
 const sw = (id, on) => `<label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span></span></label>`;
 const toggle = (id, title, sub, on) => `<div class="row"><div class="g"><div>${title}</div><small>${sub}</small></div>${sw(id, on)}</div>`;
@@ -610,14 +609,11 @@ const speedLabel = (ms) => { const c = 1000 / ms; return c >= 1 ? `${c.toFixed(c
 function renderSettings() {
   const d = S;
   $('setBody').innerHTML = `
-  <div class="group"><h3>AI brain <small style="color:${d.hasKey ? 'var(--ok)' : 'var(--warn)'}">${d.hasKey ? `Connected${d.keyCount > 1 ? ` · key ${d.activeKeyNumber} of ${d.keyCount}` : ''}` : 'Not set up'}</small></h3>
-    <p class="sub">Nebula thinks with Groq's free AI. Paste your key from console.groq.com (starts with gsk_).</p>
-    <input class="field" type="password" id="sKey" placeholder="${d.hasKey ? 'Replace key…' : 'gsk_…'}" spellcheck="false">
+  <div class="group"><h3>AI brain <small style="color:${d.hasKey ? 'var(--ok)' : 'var(--warn)'}">${d.hasKey ? 'Connected' : 'Not set up'}</small></h3>
+    <p class="sub">Nebula thinks, listens and speaks with Google's Gemini. Paste your key from aistudio.google.com (starts with AIza). It stays on this PC.</p>
+    <input class="field" type="password" id="sKey" placeholder="${d.hasKey ? 'Replace key…' : 'AIza…'}" spellcheck="false">
     <div class="row"><button class="pill primary press" id="sSave">Save</button><button class="pill press" id="sTest">Test</button><span class="g"></span><a id="sGet">Get a free key ›</a></div>
-    <div class="status" id="sKeyStatus"></div>
-    <div class="row" style="margin-top:6px"><div class="g"><div>Backup keys</div><small>One per line. When a key runs out of its daily allowance, Nebula switches to the next one automatically.</small></div></div>
-    <textarea class="field" id="sExtra" placeholder="${d.keyCount > 1 ? `${d.keyCount - 1} backup key(s) saved · paste to replace` : 'gsk_… (optional)'}" spellcheck="false"></textarea>
-    <div class="row"><button class="pill press" id="sExtraSave">Save backup keys</button></div></div>
+    <div class="status" id="sKeyStatus"></div></div>
 
   <div class="group"><h3>Hey Nebula <small style="color:${d.wakeStatus === 'listening' ? 'var(--ok)' : 'var(--faint)'}">${d.wakeStatus === 'listening' ? 'Listening' : d.wakeStatus === 'off' ? 'Off' : 'Starting'}</small></h3>
     ${toggle('sWake', 'Listen for the wake word', 'Fully offline. Nothing leaves your PC until Nebula wakes.', d.wakeEnabled)}
@@ -637,11 +633,9 @@ function renderSettings() {
 
   <div class="group"><h3>Voice <small style="color:${d.voiceProblem && d.voiceEngine !== 'system' ? 'var(--warn)' : 'var(--ok)'}">${d.voiceEngine === 'system' ? 'Windows' : d.voiceProblem ? 'Using Windows voice' : 'Natural'}</small></h3>
     <p class="sub">How Nebula sounds when it talks back.</p>
-    <div class="chiprow">${[['groq', 'Natural (free)'], ['system', 'Windows voice']].map(([v, l]) => `<button class="chip press ${(d.voiceEngine || 'groq') === v ? 'on' : ''}" data-engine="${v}">${l}</button>`).join('')}</div>
-    ${(d.voiceEngine || 'groq') === 'groq' ? `<p class="sub" style="margin-top:12px">Human-sounding speech from Groq's Orpheus voices, using your Groq key. First time only: open <a id="sPlay">console.groq.com → Playground</a>, choose the Orpheus model and accept its terms.</p>
-      <div class="slider" style="margin-top:14px">Voice</div><div class="chiprow">${VOICES.map(([v, l]) => `<button class="chip press ${(d.groqVoice || 'troy') === v ? 'on' : ''}" data-voice="${v}">${l}</button>`).join('')}</div>
-      <div class="slider" style="margin-top:14px">Model</div><div class="chiprow">${MODELS.map(([v, l]) => `<button class="chip press ${(d.voiceModel || MODELS[0][0]) === v ? 'on' : ''}" data-model="${v}">${l}</button>`).join('')}</div>
-      <div class="status" style="margin-top:6px">${esc(d.voiceModel || MODELS[0][0])}</div>` : ''}
+    <div class="chiprow">${[['gemini', 'Natural'], ['system', 'Windows voice']].map(([v, l]) => `<button class="chip press ${(d.voiceEngine || 'gemini') === v ? 'on' : ''}" data-engine="${v}">${l}</button>`).join('')}</div>
+    ${(d.voiceEngine || 'gemini') === 'gemini' ? `<p class="sub" style="margin-top:12px">Nebula's own natural voice from Gemini, the same as on your phone, using your Gemini key.</p>
+      <div class="slider" style="margin-top:14px">Voice</div><div class="chiprow">${VOICES.map(([v, l]) => `<button class="chip press ${(d.geminiVoice || 'Charon') === v ? 'on' : ''}" data-voice="${v}">${l}</button>`).join('')}</div>` : ''}
     <div class="row"><button class="pill primary press" id="sHear">▶ Hear Nebula</button></div><div class="status" id="sVoiceStatus">${d.voiceProblem ? `Last problem: ${esc(d.voiceProblem)}` : ''}</div></div>
 
   <div class="group"><h3>Island & glow</h3>
@@ -703,18 +697,15 @@ function renderSettings() {
     B.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => api.send('support:update', b.dataset.up)));
   }, 0);
   const on = (id, ev, f) => { const el = $(id); if (el) el[ev] = f; };
-  on('sSave', 'onclick', async () => { const v = $('sKey').value.trim(); if (v.length < 20) { $('sKeyStatus').textContent = "That doesn't look like a full key."; return; } await setS({ groqKey: v }); renderSettings(); $('sKeyStatus').textContent = 'Saved. Tap Test to check it.'; });
+  on('sSave', 'onclick', async () => { const v = $('sKey').value.trim(); if (v.length < 20) { $('sKeyStatus').textContent = "That doesn't look like a full key."; return; } await setS({ geminiKey: v }); renderSettings(); $('sKeyStatus').textContent = 'Saved. Tap Test to check it.'; });
   on('sTest', 'onclick', async () => { $('sKeyStatus').textContent = 'Testing…'; const v = $('sKey').value.trim(); $('sKeyStatus').textContent = await api.invoke('settings:test', v.length >= 20 ? v : ''); });
-  on('sGet', 'onclick', () => api.send('open:url', 'https://console.groq.com/keys'));
-  on('sExtraSave', 'onclick', async () => { const list = $('sExtra').value.split(/\s+/).filter(Boolean); await setS({ groqExtraKeys: list }); renderSettings(); });
-  on('sPlay', 'onclick', () => api.send('open:url', 'https://console.groq.com/playground'));
+  on('sGet', 'onclick', () => api.send('open:url', 'https://aistudio.google.com/apikey'));
   on('sWake', 'onchange', (e) => setS({ wakeEnabled: e.target.checked }));
   on('sSens', 'oninput', (e) => { $('sSensV').textContent = lab(+e.target.value, ['Relaxed', 'Balanced', 'Eager']); });
   on('sSens', 'onchange', (e) => setS({ sensitivity: +e.target.value }));
   on('sSpeak', 'onchange', (e) => setS({ speak: e.target.checked }));
   B.querySelectorAll('[data-engine]').forEach((b) => (b.onclick = () => setS({ voiceEngine: b.dataset.engine }).then(renderSettings)));
-  B.querySelectorAll('[data-voice]').forEach((b) => (b.onclick = () => setS({ groqVoice: b.dataset.voice }).then(renderSettings)));
-  B.querySelectorAll('[data-model]').forEach((b) => (b.onclick = () => setS({ voiceModel: b.dataset.model }).then(renderSettings)));
+  B.querySelectorAll('[data-voice]').forEach((b) => (b.onclick = () => setS({ geminiVoice: b.dataset.voice }).then(renderSettings)));
   B.querySelectorAll('[data-theme]').forEach((b) => (b.onclick = () => setS({ theme: b.dataset.theme }).then((x) => { applyTheme(x); renderSettings(); })));
   let audio = null;
   on('sHear', 'onclick', async () => {

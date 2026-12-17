@@ -6,7 +6,7 @@
 // The engine here is plain: it turns what was heard into who speaks next and what they say. Speech in (the
 // transcript) and speech out (the audio) are done by the caller with the same brain and key as the rest of Nebula.
 
-const VOICES = ['hannah', 'troy', 'autumn', 'daniel', 'diana', 'austin']; // Groq Orpheus (English)
+const VOICES = ['Kore', 'Charon', 'Aoede', 'Puck', 'Leda', 'Fenrir']; // Gemini voices
 const TONES = ['warm', 'calm', 'cheerful', 'confident', 'thoughtful', 'energetic', 'friendly', 'deadpan'];
 const MAX_BOT_TURNS = 4;   // bot lines per thing you say (stops bots talking forever)
 const MAX_TASKS = 2;       // real tasks started per thing you say
