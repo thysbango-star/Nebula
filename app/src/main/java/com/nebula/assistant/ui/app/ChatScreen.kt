@@ -153,6 +153,9 @@ data class ChatLive(val activity: String?, val draft: String?, val model: String
                     /** Images being made for this chat right now (shown as a placeholder card that becomes the picture). */
                     val images: List<com.nebula.assistant.agent.Jobs.Job> = emptyList())
 
+/** Messages slide into place; switched off only by the review film (its software renderer can't draw those layers). */
+internal var chatItemMotion = true
+
 // Gemini's in-app colours, measured from the screenshots.
 internal val GSurface = Color(0xFF1C1C1C)
 internal val GBlue = Color(0xFF192965)
@@ -276,7 +279,7 @@ private fun Thread(messages: List<ChatMessage>, tasks: Map<String, NebulaTask>, 
     LazyColumn(state = state, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxSize()) {
         items(messages, key = { it.id }) { m ->
-            Box(Modifier.animateItem(fadeInSpec = tween(300), placementSpec = spring(dampingRatio = 0.8f, stiffness = 380f))) {
+            Box(if (chatItemMotion) Modifier.animateItem(fadeInSpec = tween(300), placementSpec = spring(dampingRatio = 0.8f, stiffness = 380f)) else Modifier) {
                 Message(m, if (m.id in lastForTask) tasks[m.taskId] else null, files, a, if (m.id == lastAssistant && live.draft == null) live.model else null)
             }
         }

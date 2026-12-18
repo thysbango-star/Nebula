@@ -87,6 +87,7 @@ class PresenceFilm {
         out = File((System.getProperty("nebula.filmDir") ?: "build/notch-film").replace("notch-film", "presence-film")).apply { deleteRecursively(); mkdirs() }
         VoiceState.reset(); PresenceState.minimised.value = false; Glass.style.value = GlassStyle.OBSIDIAN; Glass.edgeLight.value = true; Glass.blur.value = false
         VoiceState.onStop = { VoiceState.reset() }
+        com.nebula.assistant.ui.app.chatItemMotion = false
         VoiceState.onAgain = {}
         rule.mainClock.autoAdvance = false
         rule.setContent {
