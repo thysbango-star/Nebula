@@ -70,8 +70,8 @@ fun VoiceBlob(level: Float, mic: Float, modifier: Modifier = Modifier) {
         val w = size.width; val h = size.height
         val liquid = Brush.horizontalGradient(LiveColors.map { it })
         // feathered layers: wide and faint first, then the body
-        for (layer in 0 until 4) {
-            val lift = (3 - layer) * h * 0.06f
+        for (layer in 0 until 9) {
+            val lift = (8 - layer) * h * 0.022f
             val crest = h * (0.62f - 0.26f * lv) - lift
             path.reset(); path.moveTo(0f, h)
             var x = 0f
@@ -82,7 +82,7 @@ fun VoiceBlob(level: Float, mic: Float, modifier: Modifier = Modifier) {
                 path.lineTo(x, y); x += w / 48f
             }
             path.lineTo(w, h); path.close()
-            drawPath(path, liquid, alpha = if (layer == 3) 0.92f else 0.16f + 0.05f * layer)
+            drawPath(path, liquid, alpha = if (layer == 8) 0.9f else 0.07f + 0.01f * layer)
         }
         // gloss: light along the crest and a cream core where the wave is highest
         val crest = h * (0.62f - 0.26f * lv)
