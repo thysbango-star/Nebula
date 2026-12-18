@@ -33,7 +33,7 @@ import kotlin.math.sin
 
 /** Where the call-up island sits, shared with [CallIsland]'s window. */
 const val ISLAND_BOTTOM_DP = 40f
-const val ISLAND_HEIGHT_DP = 58f
+const val ISLAND_HEIGHT_DP = 80f
 
 /**
  * The full-screen layer under Nebula's presence. Never touchable, never covers anything you use.
@@ -99,11 +99,16 @@ fun GlowOverlay() {
     val measure = remember { PathMeasure() }
     val seg = remember { Path() }
     val key = remember { floatArrayOf(0f, 0f) }
+    val pts = remember { List(5) { ArrayList<Offset>(1200) } }
 
     Canvas(Modifier.fillMaxSize()) {
         frame
         val w = size.width; val h = size.height
-        if (shade.value > 0.01f) drawRect(Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.38f * shade.value)))
+        // Like Gemini: the whole screen settles under a soft grey wash while Nebula is open, a little deeper at the bottom.
+        if (shade.value > 0.01f) {
+            drawRect(Color(0xFF16161B).copy(alpha = 0.30f * shade.value))
+            drawRect(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.28f * shade.value)))
+        }
         if (key[0] != w || key[1] != h) { key[0] = w; key[1] = h; edge(path, w, h, 44.dp.toPx()); measure.setPath(path, false) }
         val total = measure.length
         val c0 = pal.edge[0]; val c1 = pal.edge[1 % pal.edge.size]; val c2 = pal.edge[2 % pal.edge.size]
@@ -141,28 +146,35 @@ fun GlowOverlay() {
             }
         }
 
-        // arrival: a soft light hugs the edge, with small lights gliding round it
+        // arrival (Gemini's call-up): a halftone field of lavender dots washes in from the edges and the bottom,
+        // with a coral-to-blue light on the left edge and violet on the right, then fades (~1 s).
         val a = rim.value
-        if (a > 0.01f && total > 0f) {
-            val base = androidx.compose.ui.graphics.lerp(c0, Color.White, 0.35f)
-            listOf(34.dp to 0.16f, 18.dp to 0.26f, 8.dp to 0.4f, 3.dp to 0.62f).forEach { (wd, al) ->
-                drawPath(path, base, alpha = al * a, style = Stroke(wd.toPx()))
-            }
-            pal.edge.forEachIndexed { i, c ->
-                val start = (0.3f + i * 0.21f) % 1f
-                val hd = ((start + travel.value * 0.28f) % 1f) * total
-                val ln = total * 0.09f
-                for (k in 0 until 6) {
-                    val f0 = k / 6f; val f1 = (k + 1) / 6f
-                    val s0 = hd - ln + ln * f0; val s1 = hd - ln + ln * f1 + 1f
-                    if (s0 < 0f || s1 > total) continue
-                    seg.reset(); measure.getSegment(s0, s1, seg, true)
-                    val taper = sin(((f0 + f1) / 2f) * PI.toFloat())
-                    listOf(30.dp to 0.22f, 14.dp to 0.4f, 5.dp to 0.75f).forEach { (wd, al) ->
-                        drawPath(seg, c, alpha = al * a * taper, style = Stroke(wd.toPx(), cap = StrokeCap.Butt))
-                    }
+        if (a > 0.01f) {
+            val step = 9.dp.toPx(); val dot = 1.7.dp.toPx()
+            val reach = travel.value.coerceIn(0f, 1f)
+            val top = h * 0.42f
+            pts.forEach { it.clear() }
+            var y = top
+            while (y < h) {
+                var x = (if (((y / step).toInt() and 1) == 1) step / 2f else 0f)
+                while (x < w) {
+                    val edge = maxOf(1f - x / (w * 0.5f), 1f - (w - x) / (w * 0.5f)).coerceIn(0f, 1f)   // 1 at the sides
+                    val low = ((y - top) / (h - top)).coerceIn(0f, 1f)                                   // 1 at the bottom
+                    val k = (edge * 0.65f + low * 0.55f) * (0.6f + 0.4f * reach)
+                    if (k > 0.18f) pts[(k * 5f).toInt().coerceIn(0, 4)].add(Offset(x, y))
+                    x += step
                 }
+                y += step
             }
+            for (b in 0 until 5) {
+                val col = androidx.compose.ui.graphics.lerp(Color(0xFF8D86E8), Color(0xFFB7AEFF), b / 4f)
+                drawPoints(pts[b], androidx.compose.ui.graphics.PointMode.Points, col, strokeWidth = dot * (0.7f + b * 0.12f), cap = StrokeCap.Round, alpha = a * (0.25f + b * 0.15f))
+            }
+            val side = w * 0.06f
+            drawRect(Brush.verticalGradient(0f to Color(0x00000000), 0.35f to Color(0xFFE5677A).copy(alpha = 0.55f * a), 0.7f to Color(0xFF4E7BEA).copy(alpha = 0.6f * a), 1f to Color(0xFF8A6CF0).copy(alpha = 0.6f * a)),
+                size = androidx.compose.ui.geometry.Size(side, h))
+            drawRect(Brush.verticalGradient(0f to Color(0x00000000), 0.5f to Color(0xFF8A6CF0).copy(alpha = 0.45f * a), 1f to Color(0xFF9B7CF5).copy(alpha = 0.6f * a)),
+                topLeft = Offset(w - side, 0f), size = androidx.compose.ui.geometry.Size(side, h))
         }
     }
     NotchHalo()

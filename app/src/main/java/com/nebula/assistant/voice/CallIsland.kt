@@ -148,12 +148,12 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
     if (ts.isIdle && ts.currentState == Presence.HIDDEN) return
     val tr = rememberTransition(ts, label = "presence")
 
-    val full = (LocalConfiguration.current.screenWidthDp - 48).dp
+    val full = (LocalConfiguration.current.screenWidthDp - 64).dp
     val width by tr.animateDp({ motion(initialState, targetState, reduced) }, label = "w") {
         when (it) { Presence.HIDDEN -> full * 0.58f; Presence.COMPACT -> 184.dp; else -> full }
     }
     val band by tr.animateDp({ motion(initialState, targetState, reduced) }, label = "band") { if (it == Presence.COMPACT) 46.dp else ISLAND_HEIGHT_DP.dp }
-    val corner by tr.animateDp({ motion(initialState, targetState, reduced) }, label = "corner") { if (it == Presence.RESPONDING) 28.dp else 32.dp }
+    val corner by tr.animateDp({ motion(initialState, targetState, reduced) }, label = "corner") { if (it == Presence.RESPONDING) 34.dp else 42.dp }
     val shown by tr.animateFloat({ if (reduced) tween(150) else motion(initialState, targetState, false) }, label = "alpha") { if (it == Presence.HIDDEN) 0f else 1f }
     val lift by tr.animateFloat({ motion(initialState, targetState, reduced) }, label = "lift") { when (it) { Presence.HIDDEN -> 0f; Presence.COMPACT -> 0.55f; else -> 1f } }
 
@@ -170,7 +170,7 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             onOpen = { actions = false; onPlus() }, onLive = { screen -> actions = false; onLive(screen) },
             onMinimise = { actions = false; PresenceState.minimised.value = true }, onClose = { actions = false; VoiceState.onStop?.invoke() })
 
-        LiquidGlass(engine, pal, corner, band, lift = lift * shown, modifier = Modifier
+        NightPill(corner, modifier = Modifier
             .graphicsLayer {
                 alpha = shown
                 translationY = drag.value + (1f - shown) * 18.dp.toPx()
@@ -200,20 +200,20 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
                 AnimatedVisibility(answer != null,
                     enter = fadeIn(spring(stiffness = 400f)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = 330f), expandFrom = Alignment.Bottom),
                     exit = fadeOut(spring(stiffness = 700f)) + shrinkVertically(spring(dampingRatio = 1f, stiffness = 520f), shrinkTowards = Alignment.Bottom)) {
-                    Text(answer.orEmpty(), color = pal.ink, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 7, overflow = TextOverflow.Ellipsis,
+                    Text(answer.orEmpty(), color = Color.White, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 7, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp))
                 }
                 // Swap contents only once the glass is mostly its new width, so nothing looks squeezed mid-morph.
                 val compactness = ((full - width) / (full - 184.dp)).coerceIn(0f, 1f)
                 if ((presence == Presence.COMPACT || ts.currentState == Presence.COMPACT) && compactness > 0.5f) {
-                    CompactRow(engine, pal, s, band) { PresenceState.minimised.value = false }
+                    CompactRow(engine, s, band) { PresenceState.minimised.value = false }
                 } else {
-                    PillRow(engine, pal, s, presence, band, liveReady, onActions = { actions = !actions }, onLive = { onLive(false) })
+                    PillRow(engine, s, presence, band, liveReady, onActions = { actions = !actions }, onLive = { onLive(false) })
                 }
             }
             // the handle: says "this can be dragged"
-            if (presence != Presence.COMPACT) Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(width = 30.dp, height = 3.dp)
-                .clip(CircleShape).background(pal.inkSoft.copy(alpha = 0.35f)))
+            if (presence != Presence.COMPACT) Box(Modifier.align(Alignment.TopCenter).padding(top = 7.dp).size(width = 34.dp, height = 3.dp)
+                .clip(CircleShape).background(Color(0xFF4D4C51)))
         }
     }
 }
@@ -240,82 +240,123 @@ private fun Above(modifier: Modifier, actions: Boolean, share: Boolean, liveRead
     }
 }
 
+// ------------------------------------------------------------------ the pill, measured from Gemini's call-up
+
+private val PillTop = Color(0xFF030303)
+private val PillBottom = Color(0xFF1E1D25)
+private val PillRim = Color(0xFF33314A)
+private val MicBlue = Color(0xFF2B50A6)
+
+/**
+ * The call-up surface: an opaque near-black capsule (nothing behind shows through), pure black across the top,
+ * warming to a dark graphite at the bottom, with a faint indigo rim on the sides and lower edge and a soft shadow.
+ */
 @Composable
-private fun PillRow(engine: PillEngine, pal: GlassPalette, s: VoiceState.Session, presence: Presence, band: Dp, liveReady: Boolean,
+private fun NightPill(corner: Dp, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    val shape = RoundedCornerShape(corner)
+    Box(modifier
+        .drawBehind {
+            // soft shadow under the capsule
+            val r = corner.toPx()
+            for (k in 1..4) drawRoundRect(Color.Black.copy(alpha = 0.10f), Offset(-k * 2f, k * 3f),
+                androidx.compose.ui.geometry.Size(size.width + k * 4f, size.height + k * 2f), androidx.compose.ui.geometry.CornerRadius(r + k * 2f))
+        }
+        .clip(shape)
+        .drawBehind {
+            drawRect(Brush.verticalGradient(0f to PillTop, 0.4f to PillTop, 1f to PillBottom))
+            // indigo rim: sides and lower edge
+            val e = 14.dp.toPx()
+            drawRect(Brush.horizontalGradient(0f to PillRim.copy(alpha = 0.85f), e / size.width to Color.Transparent,
+                1f - e / size.width to Color.Transparent, 1f to PillRim.copy(alpha = 0.85f)))
+            drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.82f to Color.Transparent, 1f to PillRim.copy(alpha = 0.95f)))
+            drawRect(Brush.verticalGradient(0f to Color(0x24A9A6D6), 0.06f to Color.Transparent))
+        }) { content() }
+}
+
+/** Gemini's voice line: thin white bars, tallest in the middle; quiet = dots; thinking = a ripple running through them. */
+@Composable
+private fun BarWave(engine: PillEngine, bars: Int = 11, gap: Dp = 11.dp, maxH: Dp = 24.dp) {
+    androidx.compose.foundation.Canvas(Modifier.width(gap * (bars - 1) + 4.dp).height(maxH)) {
+        engine.tick
+        val w = 2.6.dp.toPx(); val g = gap.toPx(); val mid = (bars - 1) / 2f
+        for (i in 0 until bars) {
+            val shape = 1f - (kotlin.math.abs(i - mid) / (mid + 1f)) * 0.75f
+            val ripple = engine.think * (0.5f + 0.5f * kotlin.math.sin(engine.clock * 6f - i * 0.7f))
+            val wob = 0.55f + 0.45f * kotlin.math.sin(engine.clock * 9f + i * 1.9f)
+            val k = (engine.level * shape * wob * 1.25f + ripple * 0.35f).coerceIn(0f, 1f)
+            val h = w + (size.height - w) * k
+            val x = 2.dp.toPx() + i * g
+            drawLine(Color.White, Offset(x, size.height / 2f - h / 2f + w / 2f), Offset(x, size.height / 2f + h / 2f - w / 2f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun PillRow(engine: PillEngine, s: VoiceState.Session, presence: Presence, band: Dp, liveReady: Boolean,
                     onActions: () -> Unit, onLive: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(band).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RoundIcon(Icons.Rounded.Add, "More", pal.ink, onActions)
-        // The middle: words while there are words to read, otherwise the voice itself.
+    Row(Modifier.fillMaxWidth().height(band).padding(start = 18.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundIcon(Icons.Rounded.Add, "More", Color.White, onActions)
         val middle = when {
             presence == Presence.ACTIVATION -> "ask"
             presence == Presence.LISTENING && s.transcript.isNotBlank() -> "words"
             else -> "wave"
         }
-        Crossfade(middle, Modifier.weight(1f), animationSpec = tween(200), label = "middle") { m ->
+        Crossfade(middle, Modifier.weight(1f), animationSpec = tween(180), label = "middle") { m ->
             Box(Modifier.fillMaxWidth(), contentAlignment = if (m == "wave") Alignment.Center else Alignment.CenterStart) {
                 when (m) {
-                    "ask" -> Text("Ask Nebula", color = pal.ink, fontSize = 18.sp, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
-                    "words" -> Text(s.transcript, color = pal.ink, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp))
-                    else -> PresenceWaveform(engine, pal)
+                    "ask" -> Text("Ask Nebula", color = Color.White, fontSize = 21.sp, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
+                    "words" -> Text(s.transcript, color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+                    else -> BarWave(engine)
                 }
             }
         }
-        // The mic: a lit bead while Nebula listens (200 ms), plain otherwise. Tap: "I'm done" / "ask again".
+        // The mic: solid blue while Nebula listens, dark otherwise. Tap: "I'm done" / "ask again".
         val listening = presence == Presence.LISTENING || presence == Presence.ACTIVATION
         val lit by animateFloatAsState(if (listening) 1f else 0f, tween(200), label = "lit")
-        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-            if (lit > 0.01f) Box(Modifier.size((40 * (1f + s.level.coerceIn(0f, 1f) * 0.32f * lit)).dp).clip(CircleShape).background(pal.bead.copy(alpha = 0.26f * lit)))
-            Box(Modifier.size(40.dp).clip(CircleShape)
-                .drawBehind {
-                    drawCircle(Brush.radialGradient(
-                        0f to pal.beadHi.copy(alpha = lit), 0.45f to pal.bead.copy(alpha = lit), 1f to pal.beadLo.copy(alpha = lit),
-                        center = Offset(size.width * 0.36f, size.height * 0.3f), radius = size.width * 0.85f))
-                }
-                .clickable { VoiceState.onAgain?.invoke() }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Mic, if (listening) "Done talking" else "Ask again",
-                    tint = androidx.compose.ui.graphics.lerp(pal.ink, Color.White, lit), modifier = Modifier.size(22.dp))
-            }
+        Box(Modifier.size(48.dp).clip(CircleShape).background(androidx.compose.ui.graphics.lerp(Color(0xFF1A1A22), MicBlue, lit))
+            .clickable { VoiceState.onAgain?.invoke() }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Mic, if (listening) "Done talking" else "Ask again", tint = Color.White, modifier = Modifier.size(24.dp))
         }
-        if (liveReady) RoundIcon(Icons.Rounded.GraphicEq, "Nebula Live", pal.ink, onLive)
-        Spacer(Modifier.width(4.dp))
+        // Like Gemini: the Live button sits beside the mic only while the pill first opens.
+        if (liveReady && presence == Presence.ACTIVATION) { Spacer(Modifier.width(4.dp)); RoundIcon(Icons.Rounded.GraphicEq, "Nebula Live", Color.White, onLive) }
     }
 }
 
 @Composable
-private fun CompactRow(engine: PillEngine, pal: GlassPalette, s: VoiceState.Session, band: Dp, onExpand: () -> Unit) {
-    Row(Modifier.height(band).fillMaxWidth().clickable(onClickLabel = "Expand Nebula", onClick = onExpand).padding(horizontal = 14.dp),
+private fun CompactRow(engine: PillEngine, s: VoiceState.Session, band: Dp, onExpand: () -> Unit) {
+    Row(Modifier.height(band).fillMaxWidth().clickable(onClickLabel = "Expand Nebula", onClick = onExpand).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        // the Nebula light: breathes with whatever is happening
-        Box(Modifier.size(16.dp).drawBehind {
-            engine.tick
-            val r = size.minDimension / 2f * (0.82f + 0.18f * maxOf(engine.level, engine.think * (0.5f + 0.5f * kotlin.math.sin(engine.clock * Math.PI.toFloat()))))
-            drawCircle(Brush.radialGradient(0f to pal.poolHi, 0.45f to pal.pool, 1f to pal.bead.copy(alpha = 0f), center = center, radius = r * 1.4f), r * 1.4f)
-        })
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (s.phase == VoiceState.Phase.LISTENING) MicBlue else Color.White.copy(alpha = 0.8f)))
         Spacer(Modifier.width(10.dp))
-        PresenceWaveform(engine, pal, bars = 5, width = 40.dp)
+        BarWave(engine, bars = 5, gap = 7.dp, maxH = 16.dp)
         Spacer(Modifier.width(10.dp))
         Text(when (s.phase) {
             VoiceState.Phase.LISTENING -> "Listening"
             VoiceState.Phase.THINKING -> "Thinking"
             VoiceState.Phase.SPEAKING -> "Speaking"
             else -> "Ready"
-        }, color = pal.inkSoft, fontSize = 14.sp, maxLines = 1)
+        }, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp, maxLines = 1)
     }
 }
 
 @Composable
 private fun RoundIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
     Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(24.dp))
+        Icon(icon, label, tint = tint, modifier = Modifier.size(28.dp))
     }
 }
 
+/** Gemini's chip above the pill: black, a faint indigo rim, white label. */
 @Composable
 private fun Chip(icon: ImageVector, label: String, pal: GlassPalette, clarity: Float, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(modifier.glassSurface(clarity, 50.dp, pal).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+    val shape = RoundedCornerShape(26.dp)
+    Row(modifier.clip(shape).drawBehind {
+            drawRect(Brush.verticalGradient(0f to Color(0xFF07060C), 1f to Color(0xFF110F1C)))
+            drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.8f to Color.Transparent, 1f to PillRim.copy(alpha = 0.8f)))
+        }.clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = pal.ink, modifier = Modifier.size(17.dp))
-        Spacer(Modifier.width(7.dp))
-        Text(label, color = pal.ink, fontSize = 14.sp, maxLines = 1)
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = Color.White, fontSize = 16.sp, maxLines = 1)
     }
 }

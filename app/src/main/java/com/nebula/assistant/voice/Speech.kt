@@ -124,7 +124,8 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     private suspend fun cloud(text: String, onLevel: (Float) -> Unit, fetch: suspend (String) -> Pair<ByteArray, String>?): Boolean {
         val chunks = chunk(text, 420)
         // Fetch the next chunk while the current one plays, so there's no gap.
-        var next: Pair<ByteArray, String>? = fetch(chunks.first()) ?: return false
+        // Network calls must never run on the main thread (Android refuses them, and we'd fall back to the phone voice).
+        var next: Pair<ByteArray, String>? = withContext(Dispatchers.IO) { fetch(chunks.first()) } ?: return false
         for (i in chunks.indices) {
             if (stopped) return true
             val cur = next ?: return i > 0
@@ -245,7 +246,14 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
             }
             null
         }
-    } catch (e: Exception) { lastProblem = "Voice service unreachable."; null }
+    } catch (e: Exception) {
+        lastProblem = when (e) {
+            is java.net.UnknownHostException -> "No internet connection reached the voice service."
+            is java.net.SocketTimeoutException -> "The voice service took too long to answer."
+            else -> "Voice service unreachable (${e.javaClass.simpleName})."
+        }
+        null
+    }
 
     private fun errMsg(raw: String) = runCatching { JSONObject(raw).getJSONObject("error").optString("message") }.getOrNull().orEmpty().take(220)
 

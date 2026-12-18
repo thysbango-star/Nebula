@@ -87,6 +87,9 @@ object ToolDefs {
             "document needs (facts from the conversation, names, numbers, structure, tone) into the brief, because the writer only sees the brief.",
             JSONObject().put("title", s("Short title")).put("type", s("docx, pdf, pptx, xlsx, csv, md or txt (default docx)"))
                 .put("brief", s("Everything the document must contain and how it should be laid out")), listOf("title", "brief")))
+        put(fn("phone_context", "C.O.X.: read the phone right now — the app on screen, battery, connection, media playing, ringer, headphones, " +
+            "the next calendar event, installed notes/document apps, and background work. Use before resolving 'this', 'here', 'my meeting'.",
+            JSONObject(), emptyList()))
         put(fn("notebook", "Write into one of the user's Nebula Notebooks (kept in the app, shown in the sidebar). Adds the text to the notebook " +
             "with this title, creating it if it doesn't exist. Use for 'put this in my notebook', 'start a notebook for…', or a quick note when no notes app is installed.",
             JSONObject().put("title", s("Notebook title, e.g. 'Trip to Lisbon'")).put("text", s("What to add (plain text, can be several lines)")), listOf("title", "text")))
@@ -162,6 +165,7 @@ class ToolExecutor(private val context: Context, private val prefs: NebulaPrefs,
                 "It appears in the chat by itself in about 10 to 20 seconds. Tell the user it's on its way in a few words and carry on; don't wait for it."),
                 step(if (src != null) "Editing the image" else "Creating the image", true, false, "In the background"))
         }
+        "phone_context" -> ToolOutcome(com.nebula.assistant.rovian.Cox.block(context).ifBlank { "Nothing to report." })
         "notebook" -> {
             com.nebula.assistant.data.Notebooks.init(context)
             val nb = com.nebula.assistant.data.Notebooks.append(a.optString("title").ifBlank { "Notes" }, a.optString("text"))

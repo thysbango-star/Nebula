@@ -1,0 +1,8 @@
+<resources>
+    <!-- Android 12+: the system splash is black with the new mark, flowing straight into Nebula's boot animation. -->
+    <style name="Theme.Nebula.App" parent="Theme.Nebula">
+        <item name="android:windowBackground">@color/nebula_app_bg</item>
+        <item name="android:windowSplashScreenBackground">#FF000000</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FF000000</item>
+    </style>
+</resources>

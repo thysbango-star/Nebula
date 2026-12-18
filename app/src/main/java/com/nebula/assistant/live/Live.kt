@@ -201,6 +201,9 @@ You can use the phone for the user with your tools: messages (SMS, WhatsApp), ca
 Before sending a message or calling, say exactly what you'll send and to whom; the app then asks the user to confirm, so wait for the tool's result.
 After a tool runs, say the real result briefly. Never claim something happened if the tool said it didn't.
 ${if (mem.isNotBlank()) "Things the user asked you to remember:\n$mem" else ""}
+${com.nebula.assistant.rovian.Cox.RULES.trim()}
+- This is a live call that can run for a while: when "this", "here", the app on screen, battery, music or the next meeting matters, call phone_context first for a fresh reading.
+${app?.let { runCatching { com.nebula.assistant.rovian.Cox.block(it) }.getOrNull() } ?: ""}
 ${Coin.STYLE}
 ${Coin.VOICE}""".trim()
         val setup = JSONObject()
@@ -402,7 +405,8 @@ ${Coin.VOICE}""".trim()
 
     // ------------------------------------------------------------------ phone tools (same as the assistant)
 
-    private val skip = setOf("plan", "ask_user", "finish_task", "read_screen", "tap", "type_text", "scroll", "navigate", "look", "collect_list", "autoclicker", "set_points")
+    // Live can see and act on the screen too (COX: "write this in my notes" = open the notes app, then type).
+    private val skip = setOf("plan", "ask_user", "finish_task", "look", "collect_list", "autoclicker", "set_points")
 
     /** The assistant's tools, in Gemini's function-declaration format (types upper-case, no JSON-schema extras). */
     private fun declarations(): JSONArray {
@@ -433,6 +437,7 @@ ${Coin.VOICE}""".trim()
         val id = call.optString("id"); val name = call.optString("name")
         val args = call.optJSONObject("args") ?: JSONObject()
         val ex = tools ?: return
+        ex.conversationId = conversationId
         Coin.set(CoinState.TOOL_EXECUTION)
         app?.let { com.nebula.assistant.audio.ThinkingLoop.set(it, "live", true) }
         val result: String = try {

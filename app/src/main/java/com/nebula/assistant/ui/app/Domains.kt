@@ -60,6 +60,8 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -175,13 +177,23 @@ fun SideDrawer(name: String, list: List<Conversation>, current: String?, tasks: 
         next != null -> "Next: ${next!!.title.ifBlank { "Untitled" }} at ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(next!!.start))}"
         else -> "All caught up"
     }
-    val width = minOf(LocalConfiguration.current.screenWidthDp * 0.84f, 340f).dp
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val shown = if (query.isBlank()) list else list.filter { it.title.contains(query.trim(), true) }
 
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).pressable(onClose)) {
-        Backdrop(Modifier.fillMaxHeight().width(width).clip(RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)).pressable({}), aurora = true, dim = 0.55f) {
+    // Gemini's sidebar: full screen, black, big type; title with search and close at the top.
+    Box(Modifier.fillMaxSize().background(Color.Black).pressable({})) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (searching) BasicTextField(query, { query = it }, singleLine = true, cursorBrush = SolidColor(Cobalt),
+                        textStyle = MaterialTheme.typography.titleLarge.copy(color = Color.White, fontSize = 22.sp), modifier = Modifier.weight(1f))
+                    else Text("Nebula", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp), color = Color.White, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.Search, "Search chats", tint = Color.White,
+                        modifier = Modifier.size(52.dp).clip(CircleShape).pressable({ searching = !searching; if (!searching) query = "" }).padding(13.dp))
+                    Icon(Icons.Rounded.Close, "Close", tint = Color.White, modifier = Modifier.size(52.dp).clip(CircleShape).pressable(onClose).padding(13.dp))
+                }
                 // Greeting
-                Column(Modifier.padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 16.dp)) {
+                Column(Modifier.padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
                     Text("${greeting()}${name.trim().takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""}", style = MaterialTheme.typography.headlineSmall,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(4.dp))
@@ -208,34 +220,33 @@ fun SideDrawer(name: String, list: List<Conversation>, current: String?, tasks: 
                     item { DomainRow(Icons.Rounded.Checklist, "Tasks", if (waiting > 0) "$waiting waiting" else null, warn = waiting > 0) { onGo("tasks") } }
                     item { DomainRow(Icons.Rounded.Memory, "Memory", null) { onGo("memory") } }
                     item { Label("Recent") }
-                    if (list.isEmpty()) item { Text("Your chats will show here.", color = p.faint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
-                    items(list, key = { it.id }) { c ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (c.id == current) p.glass else Color.Transparent)
-                            .pressable({ onPick(c.id) }).padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(c.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(c.updatedAt)), style = MaterialTheme.typography.labelSmall, color = p.faint)
-                            }
+                    if (shown.isEmpty()) item { Text(if (query.isBlank()) "Your chats will show here." else "No chats match.", color = p.faint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
+                    items(shown, key = { it.id }) { c ->
+                        Row(Modifier.fillMaxWidth().clip(CircleShape).background(if (c.id == current) Color(0xFF141414) else Color.Transparent)
+                            .pressable({ onPick(c.id) }).padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(c.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), color = Color.White, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Icon(Icons.Rounded.DeleteOutline, "Delete chat", tint = p.faint, modifier = Modifier.size(40.dp).clip(CircleShape).pressable({ onDelete(c.id) }).padding(10.dp))
                         }
                     }
                 }
-                // Footer: settings, a new notebook, a new chat.
+                // Footer (Gemini's): settings, a new notebook, and the blue Chat button.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlassIcon(Icons.Rounded.Settings, "Settings") { onGo("settings") }
+                    Icon(Icons.Rounded.Settings, "Settings", tint = Color.White, modifier = Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF1C1C1C))
+                        .pressable({ onGo("settings") }).padding(13.dp))
                     Spacer(Modifier.width(8.dp))
-                    Row(Modifier.height(44.dp).clip(CircleShape).background(p.glass).border(1.dp, p.glassEdge, CircleShape).pressable(onNewNotebook)
-                        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Add, null, tint = p.text, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                        Text("Notebook", style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.height(52.dp).clip(CircleShape).background(Color(0xFF1C1C1C)).pressable(onNewNotebook)
+                        .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                        Text("Notebook", style = MaterialTheme.typography.titleMedium, color = Color.White)
                     }
                     Spacer(Modifier.weight(1f))
-                    Row(Modifier.height(44.dp).clip(CircleShape).background(Cobalt).pressable(onNew).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Chat", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    Row(Modifier.height(52.dp).clip(CircleShape).background(Color(0xFF3185FF)).pressable(onNew).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Edit, null, tint = Color.White, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(10.dp))
+                        Text("Chat", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = Color.White)
                     }
                 }
             }
-        }
     }
 }
 
@@ -248,11 +259,11 @@ private fun Label(text: String) =
 @Composable
 private fun DomainRow(icon: ImageVector, label: String, detail: String?, warn: Boolean = false, onClick: () -> Unit) {
     val p = Pal
-    Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).pressable(onClick).padding(horizontal = 16.dp),
+    Row(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).pressable(onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = p.text, modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(16.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), color = Color.White, modifier = Modifier.weight(1f))
         if (detail != null) Text(detail, style = MaterialTheme.typography.labelMedium, color = if (warn) p.warn else p.faint)
     }
 }
@@ -275,8 +286,8 @@ fun ActivityBar(conversationId: String?, onOpen: (FileRecord) -> Unit) {
     Column(Modifier.fillMaxWidth().animateContentSize(tween(380, easing = RovianEase)).padding(horizontal = 16.dp)) {
         shown.forEach { j ->
             androidx.compose.runtime.key(j.id) {
-                if (j.kind == "image" && j.conversationId == conversationId) ImageCard(j, onOpen) else JobPill(j, onOpen)
-                Spacer(Modifier.height(8.dp))
+                // An image for this chat shows inside the chat itself (a placeholder that becomes the picture).
+                if (!(j.kind == "image" && j.conversationId == conversationId)) { JobPill(j, onOpen); Spacer(Modifier.height(8.dp)) }
             }
         }
     }
@@ -381,21 +392,50 @@ fun LiquidMark(size: androidx.compose.ui.unit.Dp, warm: Boolean = false) {
  * image) and breathes slowly; it fades away when the answer lands. Opacity only; still for reduced motion.
  */
 @Composable
-fun ThinkingBloom(active: Boolean, warm: Boolean, modifier: Modifier = Modifier) {
+fun ThinkingBloom(active: Boolean, warm: Boolean, landed: Int = 0, modifier: Modifier = Modifier) {
     val reduced = rememberReducedMotion()
-    val on by animateFloatAsState(if (active) 1f else 0f, tween(if (active) 450 else 700, easing = RovianEase), label = "bloom")
+    val on by animateFloatAsState(if (active) 1f else 0f, tween(if (active) 450 else 900, easing = RovianEase), label = "bloom")
     val t = rememberInfiniteTransition(label = "breath")
-    val breath by t.animateFloat(0.82f, 1f, infiniteRepeatable(tween(2000, easing = RovianEase), RepeatMode.Reverse), label = "b")
-    if (on <= 0.001f) return
-    val a = on * (if (reduced) 0.9f else breath)
-    val main = if (warm) Amber else Cobalt
-    val side = if (warm) Magenta else Cyan
-    Box(modifier.fillMaxWidth().height(320.dp).drawBehind {
-        val w = size.width
-        drawRect(Brush.radialGradient(listOf(main.copy(alpha = 0.42f * a), main.copy(alpha = 0.12f * a), Color.Transparent), Offset(w * 0.5f, -w * 0.12f), w * 0.95f))
-        drawRect(Brush.radialGradient(listOf(side.copy(alpha = 0.20f * a), Color.Transparent), Offset(w * 0.15f, 0f), w * 0.55f))
-        drawRect(Brush.radialGradient(listOf(Violet.copy(alpha = 0.18f * a), Color.Transparent), Offset(w * 0.88f, 0f), w * 0.5f))
+    val breath by t.animateFloat(0.85f, 1f, infiniteRepeatable(tween(2000, easing = RovianEase), RepeatMode.Reverse), label = "b")
+    // When an answer lands, the light runs through green and amber for a moment (as Gemini's does), then clears.
+    val land = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(landed) { if (landed > 0 && !reduced) { land.snapTo(1f); land.animateTo(0f, tween(1400, easing = RovianEase)) } }
+    val l = land.value
+    if (on <= 0.001f && l <= 0.001f) return
+    val a = maxOf(on * (if (reduced) 1f else breath), l * 0.9f)
+    // measured: top (30,67,147) → (21,44,96) at a quarter → (11,23,49) at 40% → black
+    val base = when {
+        warm -> Amber
+        l > 0.66f -> androidx.compose.ui.graphics.lerp(Color(0xFF1E8A4F), Color(0xFF1E4393), (1f - l) * 3f)
+        l > 0.01f -> androidx.compose.ui.graphics.lerp(Color(0xFFB8861E), Color(0xFF1E8A4F), (l - 0.33f).coerceIn(0f, 0.33f) * 3f)
+        else -> Color(0xFF1E4393)
+    }
+    Box(modifier.fillMaxSize().drawBehind {
+        drawRect(Brush.verticalGradient(0f to base.copy(alpha = a), 0.13f to base.copy(alpha = a), 0.26f to base.copy(alpha = 0.62f * a),
+            0.4f to base.copy(alpha = 0.3f * a), 0.62f to Color.Transparent))
+        drawRect(Brush.radialGradient(listOf(Color(0xFF2B6FB8).copy(alpha = 0.35f * a), Color.Transparent), Offset(0f, size.height * 0.12f), size.width * 0.6f))
     })
+}
+
+/** Gemini's image placeholder: a dark rounded card with a slow light sweep, in the chat where the picture will appear. */
+@Composable
+fun ImagePlaceholder(j: Jobs.Job) {
+    val reduced = rememberReducedMotion()
+    val t = rememberInfiniteTransition(label = "shimmer")
+    val sweep by t.animateFloat(-0.6f, 1.6f, infiniteRepeatable(tween(1700, easing = LinearEasing)), label = "sweep")
+    val shape = RoundedCornerShape(28.dp)
+    Box(Modifier.fillMaxWidth(0.9f).aspectRatio(0.8f).clip(shape).background(Color(0xFF141414))
+        .semantics { contentDescription = if (j.status == Jobs.Status.FAILED) j.note else "Creating your image" }
+        .drawBehind {
+            if (!reduced) {
+                val x = size.width * sweep
+                drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.06f), Color.Transparent),
+                    Offset(x - size.width * 0.4f, 0f), Offset(x + size.width * 0.4f, size.height)))
+            }
+        }) {
+        if (j.status == Jobs.Status.FAILED) Text(j.note, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.align(Alignment.Center).padding(24.dp))
+    }
 }
 
 // ===================================================================== domain pages

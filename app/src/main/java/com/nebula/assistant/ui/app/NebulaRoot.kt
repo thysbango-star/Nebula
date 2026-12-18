@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -72,6 +73,7 @@ import com.nebula.assistant.data.NebulaPrefs
 import com.nebula.assistant.data.Store
 import com.nebula.assistant.data.TaskStatus
 import com.nebula.assistant.rovian.Coin
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -117,6 +119,10 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
     LaunchedEffect(startTab, startTask) { if (startTask != null) { taskId = startTask; overlay = "task" } else if (startTab == 1) overlay = "tasks" else if (startTab == 2) overlay = "files" }
     LaunchedEffect(startConv) { if (startConv != null) { convId = startConv; overlay = "" } }
 
+    val ctx = LocalContext.current
+    val speaker = remember { com.nebula.assistant.voice.Speaker(ctx.applicationContext) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { speaker.release() } }
+    val speakerScope = androidx.compose.runtime.rememberCoroutineScope()
     val fileMap = files.associateBy { it.id }
     val taskMap = tasks.associateBy { it.id }
     fun ensureConv(): String = convId ?: Store.newConversation().id.also { convId = it }
@@ -130,8 +136,13 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
         openUrl = host.openUrl,
         live = { m -> if (m == "voice" && prefs.geminiKey.isBlank()) host.voice(ensureConv()) else { liveMode = m; overlay = "live" } },
         create = { overlay = "create" },
+        retry = { conversations.firstOrNull { it.id == convId }?.messages?.lastOrNull { it.role == "user" }?.let { engine.submit(ensureConv(), it.text, it.fileIds) } },
+        speak = { text -> speakerScope.launch { runCatching { speaker.stop(); speaker.speak(com.nebula.assistant.voice.Names.forSpeech(prefs, text)) } } },
     )
 
+    // Boot: the Nebula mark traced in light, then filled — once per launch.
+    var booted by rememberSaveable { mutableStateOf(false) }
+    if (!booted) { LogoBoot { booted = true }; return }
     if (intro) { Intro { prefs.introSeen = true; intro = false }; return }
     if (!onboarded) {
         Onboarding(perms, host.requestPerm, host.restricted, { prefs.geminiKey = it; hasKey = true }, { engine.testKey(it) }, host.getKey) {
@@ -145,20 +156,31 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
     val conv = conversations.firstOrNull { it.id == convId }
     val inThread = !conv?.messages.isNullOrEmpty() || (convId != null && (activity[convId] != null || drafts[convId] != null))
     val dim by androidx.compose.animation.core.animateFloatAsState(if (inThread) 0.5f else 0f, tween(700), label = "dim")
-    OnAurora { Backdrop(Modifier.fillMaxSize(), aurora = true, dim = dim) {
-        // While Nebula thinks or answers, light blooms down from the top (warm while it creates an image).
+    OnAurora { Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+        // Home: like Gemini, deep blue light rises from the bottom; it clears once a chat starts.
+        val rise = 1f - dim * 2f
+        if (rise > 0.01f) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            0.5f to androidx.compose.ui.graphics.Color.Transparent, 0.78f to androidx.compose.ui.graphics.Color(0xFF050C1F).copy(alpha = rise),
+            1f to androidx.compose.ui.graphics.Color(0xFF172B70).copy(alpha = rise))))
+        // While Nebula thinks, blue light blooms down from the top; when the answer lands it flashes green and amber, then clears.
         val creating = jobs.any { it.kind == "image" && it.status == com.nebula.assistant.agent.Jobs.Status.RUNNING && it.conversationId == convId }
-        ThinkingBloom(active = (convId != null && activity[convId] != null) || creating, warm = creating)
+        val thinking = convId != null && activity[convId] != null && drafts[convId] == null
+        var landed by remember { mutableStateOf(0) }
+        var was by remember { mutableStateOf(false) }
+        LaunchedEffect(thinking) { if (was && !thinking) landed++; was = thinking }
+        ThinkingBloom(active = thinking || creating, warm = creating, landed = landed)
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val livePhase by com.nebula.assistant.live.Live.phase.collectAsState()
             val liveOn = livePhase == com.nebula.assistant.live.Live.Phase.LIVE || livePhase == com.nebula.assistant.live.Live.Phase.RECONNECTING
             Header(prefs.userName, mode, inThread, liveOn, onLive = { overlay = "live" }, onMode = { mode = it; prefs.intelMode = it }, onMenu = { overlay = "drawer" }, onNew = { convId = null },
-                badge = tasks.count { it.status == TaskStatus.REQUIRES_INPUT })
+                badge = tasks.count { it.status == TaskStatus.REQUIRES_INPUT }, onGo = { overlay = it })
             SupportBanners()
             ActivityBar(convId, host.openFile)
             Box(Modifier.weight(1f)) {
                 ChatScreen(conv?.messages.orEmpty(), taskMap, fileMap,
-                    ChatLive(convId?.let { activity[it] }, convId?.let { drafts[it] }, model, coin),
+                    ChatLive(convId?.let { activity[it] }, convId?.let { drafts[it] }, model, coin,
+                        images = jobs.filter { it.kind == "image" && it.conversationId == convId && it.conversationId != null &&
+                            (it.status == com.nebula.assistant.agent.Jobs.Status.RUNNING) }),
                     hasKey || prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank(),
                     prefs.userName, chatActions) { overlay = "settings" }
             }
@@ -253,42 +275,58 @@ fun GlassIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
     Icon(icon, desc, tint = p.text, modifier = Modifier.size(44.dp).clip(CircleShape).background(p.glass).border(1.dp, p.glassEdge, CircleShape).pressable(onClick).padding(11.dp))
 }
 
+/** Gemini's header: a round black menu button, the model name with ⌄, and a grouped black pill (new chat · more). */
 @Composable
-private fun Header(name: String, mode: String, inThread: Boolean, liveOn: Boolean, onLive: () -> Unit, onMode: (String) -> Unit, onMenu: () -> Unit, onNew: () -> Unit, badge: Int) {
+internal fun Header(name: String, mode: String, inThread: Boolean, liveOn: Boolean, onLive: () -> Unit, onMode: (String) -> Unit, onMenu: () -> Unit, onNew: () -> Unit,
+                   badge: Int, onGo: (String) -> Unit) {
     val p = Pal
+    val black = androidx.compose.ui.graphics.Color.Black
+    val white = androidx.compose.ui.graphics.Color.White
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        // You: your initial in a glass circle opens chats, Tasks, Files and Settings.
+    var more by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
-            Box(Modifier.size(50.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF3B6FE0), androidx.compose.ui.graphics.Color(0xFFE88A4A))))
-                .border(1.5.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.55f), CircleShape).pressable(onMenu), contentAlignment = Alignment.Center) {
-                Text(name.trim().take(1).uppercase().ifBlank { "N" }, style = MaterialTheme.typography.titleLarge, color = androidx.compose.ui.graphics.Color.White)
-            }
-            if (badge > 0) Box(Modifier.align(Alignment.TopEnd).size(12.dp).clip(CircleShape).background(p.warn).border(2.dp, androidx.compose.ui.graphics.Color.White, CircleShape))
+            Icon(Icons.Rounded.Menu, "Menu", tint = white, modifier = Modifier.size(52.dp).clip(CircleShape).background(black).pressable(onMenu).padding(13.dp))
+            if (badge > 0) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(10.dp).clip(CircleShape).background(p.warn))
         }
-        Spacer(Modifier.weight(1f))
-        if (liveOn) {
-            Row(Modifier.clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFFE5484D)).pressable(onLive).padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.White)); Spacer(Modifier.width(7.dp))
-                Text("Live", style = MaterialTheme.typography.labelLarge, color = androidx.compose.ui.graphics.Color.White)
-            }
-            Spacer(Modifier.width(10.dp))
-        }
-        if (inThread) { GlassIcon(Icons.Rounded.Edit, "New chat", onNew); Spacer(Modifier.width(10.dp)) }
         Box {
-            Row(Modifier.clip(CircleShape).background(p.glass).border(1.dp, p.glassEdge, CircleShape).pressable({ open = true })
-                .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.AutoAwesome, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(when (mode) { "fast" -> "Nebula Fast"; "reasoning" -> "Nebula Think"; else -> "Nebula 3.6" }, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
-                    color = androidx.compose.ui.graphics.Color.White)
-                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+            Row(Modifier.clip(CircleShape).pressable({ open = true }).padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(when (mode) { "fast" -> "Nebula Fast"; "reasoning" -> "Nebula Think"; else -> "Nebula Auto" },
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp), color = white.copy(alpha = 0.92f))
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = white.copy(alpha = 0.8f), modifier = Modifier.size(22.dp))
             }
             DropdownMenu(open, { open = false }) {
                 listOf("auto" to "Auto · picks the right model", "fast" to "Fast · quickest replies", "reasoning" to "Think · deeper reasoning").forEach { (k, l) ->
                     DropdownMenuItem(text = { Text(l, style = MaterialTheme.typography.bodyMedium) }, onClick = { onMode(k); open = false })
                 }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        if (liveOn) {
+            Row(Modifier.clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFFE5484D)).pressable(onLive).padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(white)); Spacer(Modifier.width(7.dp))
+                Text("Live", style = MaterialTheme.typography.labelLarge, color = white)
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+        if (inThread) {
+            Box {
+                Row(Modifier.height(52.dp).clip(CircleShape).background(black), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Edit, "New chat", tint = white, modifier = Modifier.size(52.dp).clip(CircleShape).pressable(onNew).padding(14.dp))
+                    Icon(Icons.Rounded.MoreHoriz, "More", tint = white, modifier = Modifier.size(52.dp).clip(CircleShape).pressable({ more = true }).padding(14.dp))
+                }
+                DropdownMenu(more, { more = false }) {
+                    listOf("tasks" to "Tasks", "library" to "Library", "memory" to "Memory", "settings" to "Settings").forEach { (k, l) ->
+                        DropdownMenuItem(text = { Text(l, style = MaterialTheme.typography.bodyMedium) }, onClick = { more = false; onGo(k) })
+                    }
+                }
+            }
+        } else {
+            // Home: your initial, like Gemini's account circle (opens Settings).
+            Box(Modifier.size(44.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFFA142C4)).pressable({ onGo("settings") }), contentAlignment = Alignment.Center) {
+                Text(name.trim().take(1).uppercase().ifBlank { "N" }, style = MaterialTheme.typography.titleLarge, color = white)
             }
         }
     }

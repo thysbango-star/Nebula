@@ -1,5 +1,14 @@
 package com.nebula.assistant.ui.app
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -114,10 +123,42 @@ data class ChatActions(
     /** Opens Nebula Live: "voice", "camera" or "screen". */
     val live: (String) -> Unit = {},
     val create: () -> Unit = {},
+    /** Sends the last question again. */
+    val retry: () -> Unit = {},
+    /** Reads an answer aloud in Nebula's voice. */
+    val speak: (String) -> Unit = {},
 )
 
+@Composable
+private fun ActionIcon(icon: ImageVector, label: String, onClick: () -> Unit) =
+    Icon(icon, label, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(44.dp).clip(CircleShape).pressable(onClick).padding(11.dp))
+
+/** Gemini's "working" mark: three small dots that drift in a little triangle. */
+@Composable
+fun GeminiDots() {
+    val t = rememberInfiniteTransition(label = "gdots")
+    val k by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.LinearEasing)), label = "k")
+    androidx.compose.foundation.Canvas(Modifier.size(22.dp, 16.dp)) {
+        val r = 2.6.dp.toPx()
+        for (i in 0 until 3) {
+            val ph = (k + i / 3f) * 2f * Math.PI.toFloat()
+            val x = size.width * (0.2f + 0.3f * i) ; val y = size.height * 0.5f + kotlin.math.sin(ph) * size.height * 0.25f
+            drawCircle(Color.White.copy(alpha = 0.55f + 0.45f * (0.5f + 0.5f * kotlin.math.sin(ph))), r, androidx.compose.ui.geometry.Offset(x, y))
+        }
+    }
+}
+
 /** What the chat needs to know about the conversation right now. */
-data class ChatLive(val activity: String?, val draft: String?, val model: String, val coin: CoinState)
+data class ChatLive(val activity: String?, val draft: String?, val model: String, val coin: CoinState,
+                    /** Images being made for this chat right now (shown as a placeholder card that becomes the picture). */
+                    val images: List<com.nebula.assistant.agent.Jobs.Job> = emptyList())
+
+// Gemini's in-app colours, measured from the screenshots.
+internal val GSurface = Color(0xFF1C1C1C)
+internal val GBlue = Color(0xFF192965)
+internal val GSend = Color(0xFF3B6FD8)
+internal val GHint = Color(0xFF9A9A9A)
+internal val GBubble = Color(0x80282828)
 
 @Composable
 fun ChatScreen(
@@ -125,23 +166,40 @@ fun ChatScreen(
     live: ChatLive, hasKey: Boolean, name: String, actions: ChatActions, onSetup: () -> Unit,
 ) {
     var draft by remember { mutableStateOf("") }
+    var taskMode by remember { mutableStateOf(false) }
     val attached = remember { mutableStateListOf<FileRecord>() }
     val busy = live.activity != null || live.draft != null
     val send = {
         if (draft.isNotBlank() || attached.isNotEmpty()) {
-            actions.send(draft.trim().ifBlank { "What's in this picture?" }, attached.map { it.id }); draft = ""; attached.clear()
+            val text = draft.trim().ifBlank { "What's in this picture?" }
+            // Task mode: Nebula plans it, does it with its tools and tracks it in Tasks.
+            actions.send(if (taskMode) "$text\n(Task mode: treat this as a task — plan it, do it with your tools, and finish it.)" else text, attached.map { it.id })
+            draft = ""; attached.clear()
         }
     }
+    val empty = messages.isEmpty() && live.draft == null && live.activity == null && live.images.isEmpty()
     Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AnimatedContent(messages.isEmpty() && live.draft == null && live.activity == null,
+            AnimatedContent(empty,
                 transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(220)) }, label = "chat") { empty ->
                 if (empty) Home(hasKey, name, live.coin, onSetup, actions, onPrefill = { draft = it })
                 else Thread(messages, tasks, files, live, actions)
             }
         }
-        Composer(draft, { draft = it }, send, attached, busy, live.coin, actions,
-            Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp).navigationBarsPadding())
+        // Like Gemini: on the home screen, a Chat / Task switch sits just above the composer.
+        AnimatedVisibility(empty, enter = fadeIn(tween(220)), exit = fadeOut(tween(150))) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.Center) {
+                listOf(false to "Chat", true to "Task").forEach { (m, l) ->
+                    val on = taskMode == m
+                    Text(l, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), color = Color.White,
+                        modifier = Modifier.padding(horizontal = 4.dp).clip(CircleShape)
+                            .then(if (on) Modifier.background(GSurface).border(1.dp, Color(0xFF3A3A3A), CircleShape) else Modifier)
+                            .pressable({ taskMode = m }).padding(horizontal = 18.dp, vertical = 10.dp))
+                }
+            }
+        }
+        Composer(draft, { draft = it }, send, attached, busy, live.coin, actions, taskMode,
+            Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp).navigationBarsPadding())
     }
 }
 
@@ -154,41 +212,29 @@ private fun Home(hasKey: Boolean, name: String, coin: CoinState, onSetup: () -> 
     val p = Pal
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val first = name.trim().substringBefore(' ').ifBlank { "there" }
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.weight(0.42f))
-        val big = MaterialTheme.typography.displaySmall.copy(fontSize = 31.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Rise(shown, 0) { Text("Welcome, $first \uD83D\uDC4B", style = big, color = Color.White, textAlign = TextAlign.Center) }
-            Rise(shown, 1) { Text("How may I assist", style = big, color = Color.White.copy(alpha = 0.62f), textAlign = TextAlign.Center) }
-            Rise(shown, 2) { Text("you today?", style = big, color = Color.White.copy(alpha = 0.36f), textAlign = TextAlign.Center) }
+    val first = name.trim().substringBefore(' ')
+    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    val hello = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Hello" }
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight(0.9f))
+        Rise(shown, 0) { NebulaLogoMark(44.dp, gradient = true) }
+        Spacer(Modifier.height(24.dp))
+        Rise(shown, 1) {
+            Text(if (first.isNotBlank()) "$hello,\n$first!" else "$hello!", textAlign = TextAlign.Center, color = Color.White,
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.Normal))
+        }
+        Spacer(Modifier.height(24.dp))
+        Rise(shown, 2) {
+            if (!hasKey) Text("Add your Gemini key to switch Nebula on", style = MaterialTheme.typography.bodyLarge, color = Color.White,
+                modifier = Modifier.clip(CircleShape).background(GSurface).pressable(onSetup).padding(horizontal = 20.dp, vertical = 14.dp))
+            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Create an image", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = Color.White,
+                    modifier = Modifier.clip(CircleShape).background(GSurface).pressable({ onPrefill("Create an image of ") }).padding(horizontal = 20.dp, vertical = 14.dp))
+                Text("Plan my day", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = Color.White,
+                    modifier = Modifier.clip(CircleShape).background(GSurface).pressable({ a.send("Plan my day for me", emptyList()) }).padding(horizontal = 20.dp, vertical = 14.dp))
+            }
         }
         Spacer(Modifier.weight(1f))
-        if (!hasKey) {
-            Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(CircleShape).background(p.glass).border(1.dp, p.glassEdge, CircleShape)
-                .pressable(onSetup).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("\uD83D\uDD11", fontSize = 16.sp); Spacer(Modifier.width(10.dp))
-                Text("Add an AI key to switch Nebula on", style = MaterialTheme.typography.bodyMedium, color = Color.White, modifier = Modifier.weight(1f))
-                Text("Set up", style = MaterialTheme.typography.labelLarge, color = Color.White)
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-        val row1 = listOf(
-            Suggestion("\uD83C\uDFA8", "Create an image") { a.create() },
-            Suggestion("\u23F0", "Personal reminder") { onPrefill("Remind me to ") },
-            Suggestion("\uD83D\uDCA1", "Explore ideas") { onPrefill("Give me fresh ideas for ") },
-            Suggestion("\uD83D\uDCC4", "Write a document") { onPrefill("Write a document about ") },
-        )
-        val row2 = listOf(
-            Suggestion("\uD83C\uDF99\uFE0F", "Talk live") { a.live("voice") },
-            Suggestion("\uD83D\uDCF7", "Show me something") { a.live("camera") },
-            Suggestion("\uD83D\uDDD3\uFE0F", "Plan my day") { a.send("Plan my day for me", emptyList()) },
-            Suggestion("\uD83C\uDF0D", "Translate") { onPrefill("Translate into Afrikaans: ") },
-        )
-        Rise(shown, 3) { ChipRow(row1) }
-        Spacer(Modifier.height(10.dp))
-        Rise(shown, 4) { ChipRow(row2, offset = true) }
-        Spacer(Modifier.height(14.dp))
     }
 }
 
@@ -220,7 +266,7 @@ private fun ChipRow(items: List<Suggestion>, offset: Boolean = false) {
 @Composable
 private fun Thread(messages: List<ChatMessage>, tasks: Map<String, NebulaTask>, files: Map<String, FileRecord>, live: ChatLive, a: ChatActions) {
     val state = rememberLazyListState()
-    val extra = if (live.draft != null || live.activity != null) 1 else 0
+    val extra = if (live.draft != null || live.activity != null || live.images.isNotEmpty()) 1 else 0
     LaunchedEffect(messages.size, extra, (live.draft?.length ?: 0) / 120) {
         val last = (messages.size + extra - 1).coerceAtLeast(0)
         if (live.draft != null) state.scrollToItem(last, Int.MAX_VALUE / 4) else state.animateScrollToItem(last)
@@ -236,15 +282,15 @@ private fun Thread(messages: List<ChatMessage>, tasks: Map<String, NebulaTask>, 
         }
         if (extra == 1) item(key = "live") {
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NebulaOrb(22.dp, state = live.coin)
-                    Spacer(Modifier.width(10.dp))
-                    if (live.draft == null) {
-                        Text(live.activity ?: "Thinking…", style = MaterialTheme.typography.bodyMedium, color = Pal.dim)
-                        Spacer(Modifier.width(8.dp)); ThinkingDots(Pal.dim)
-                    } else Text(live.model, style = MaterialTheme.typography.labelMedium, color = Pal.faint)
+                // Gemini's working mark: three small dots; what Nebula is doing beside them when it's more than thinking.
+                if (live.draft == null && (live.activity != null || live.images.isNotEmpty())) Row(verticalAlignment = Alignment.CenterVertically) {
+                    GeminiDots()
+                    val doing = live.activity?.takeIf { it != "Thinking…" && it.isNotBlank() }
+                        ?: if (live.images.isNotEmpty()) "Creating your image with Nebula Create" else null
+                    if (doing != null) { Spacer(Modifier.width(12.dp)); Text(doing, style = MaterialTheme.typography.bodyLarge, color = Color.White) }
                 }
-                live.draft?.let { Spacer(Modifier.height(10.dp)); Markdown(it + " \u258D") }
+                live.images.forEach { j -> Spacer(Modifier.height(16.dp)); ImagePlaceholder(j) }
+                live.draft?.let { Markdown(it + " \u258D") }
             }
         }
     }
@@ -269,9 +315,9 @@ private fun Message(m: ChatMessage, task: NebulaTask?, files: Map<String, FileRe
         val showText = !(task?.input != null && task.status == TaskStatus.REQUIRES_INPUT && m.text == task.input.question)
         if (showText && m.text.isNotBlank()) {
             when (m.role) {
-                "user" -> Box(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(24.dp, 24.dp, 8.dp, 24.dp)).background(p.glass)
-                    .border(1.dp, p.glassEdge, RoundedCornerShape(24.dp, 24.dp, 8.dp, 24.dp)).padding(horizontal = 16.dp, vertical = 11.dp)) {
-                    Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 23.sp), color = p.text)
+                "user" -> Box(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(28.dp)).background(GBubble)
+                    .padding(horizontal = 24.dp, vertical = 16.dp)) {
+                    Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp), color = Color.White)
                 }
                 "error" -> Row(Modifier.clip(RoundedCornerShape(18.dp)).background(p.bad.copy(alpha = 0.1f)).padding(14.dp)) {
                     Text(m.text, style = MaterialTheme.typography.bodyMedium, color = p.bad)
@@ -295,10 +341,19 @@ private fun Message(m: ChatMessage, task: NebulaTask?, files: Map<String, FileRe
         }
         if (m.role == "assistant" && m.text.isNotBlank()) {
             val clip = LocalClipboardManager.current
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.ContentCopy, "Copy", tint = p.faint, modifier = Modifier.size(32.dp).clip(CircleShape).pressable({ clip.setText(AnnotatedString(m.text)) }).padding(8.dp))
-                if (model != null && model.isNotBlank()) Text(model, style = MaterialTheme.typography.labelSmall, color = p.faint, modifier = Modifier.padding(start = 4.dp))
+            val ctx = LocalContext.current
+            // Gemini's action row: retry, share, copy … and read aloud on the right. (Only actions that really work.)
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (model != null) ActionIcon(Icons.Rounded.Refresh, "Try again") { a.retry() }
+                ActionIcon(Icons.Rounded.Share, "Share") {
+                    runCatching { ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, m.text), null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+                ActionIcon(Icons.Rounded.ContentCopy, "Copy") { clip.setText(AnnotatedString(m.text)) }
+                Spacer(Modifier.weight(1f))
+                ActionIcon(Icons.Rounded.VolumeUp, "Read aloud") { a.speak(m.text) }
             }
+            if (model != null) Text("Nebula is AI and can make mistakes.", style = MaterialTheme.typography.bodyMedium, color = GHint, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -307,7 +362,7 @@ private fun Message(m: ChatMessage, task: NebulaTask?, files: Map<String, FileRe
 
 @Composable
 private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Unit, attached: MutableList<FileRecord>, busy: Boolean,
-                     coin: CoinState, a: ChatActions, modifier: Modifier) {
+                     coin: CoinState, a: ChatActions, taskMode: Boolean, modifier: Modifier) {
     val p = Pal
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -328,7 +383,7 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
     }
     Column(modifier.fillMaxWidth()) {
         AnimatedVisibility(menu, enter = fadeIn() + expandVertically(spring(dampingRatio = 0.8f)), exit = fadeOut() + shrinkVertically()) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(30.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(30.dp))
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(30.dp)).background(GSurface)
                 .padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 MenuItem(Icons.Rounded.Image, "Photos") { menu = false; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 MenuItem(Icons.Rounded.PhotoCamera, "Camera") { menu = false; a.live("camera") }
@@ -346,25 +401,28 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
                 }
             }
         }
-        // One glass pill, like the reference: + on the left, the question, voice on the right.
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(32.dp)).background(p.glass).border(1.dp, p.glassEdge, RoundedCornerShape(32.dp))
-            .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).pressable({ menu = !menu }), contentAlignment = Alignment.Center) {
-                Icon(if (menu) Icons.Rounded.Close else Icons.Rounded.Add, "Add", tint = Color.White, modifier = Modifier.size(24.dp))
-            }
-            Box(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                if (value.isEmpty()) Text("Any questions…?", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
-                BasicTextField(value, onChange, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontSize = 16.sp),
-                    cursorBrush = SolidColor(Color.White), maxLines = 6, modifier = Modifier.fillMaxWidth(),
+        // Gemini's composer: a dark capsule — + , "Ask Nebula", the mic, and a blue Live button (send when there's text, stop while busy).
+        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).clip(RoundedCornerShape(38.dp)).background(GSurface)
+            .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (menu) Icons.Rounded.Close else Icons.Rounded.Add, "Add", tint = Color.White,
+                modifier = Modifier.size(48.dp).clip(CircleShape).pressable({ menu = !menu }).padding(10.dp))
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp)) {
+                if (value.isEmpty()) Text(if (taskMode) "Give Nebula a task" else "Ask Nebula", color = GHint, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 20.sp))
+                BasicTextField(value, onChange, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontSize = 18.sp),
+                    cursorBrush = SolidColor(GSend), maxLines = 6, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
             }
             val canSend = value.isNotBlank() || attached.isNotEmpty()
+            if (!busy) Icon(Icons.Rounded.Mic, "Talk to Nebula", tint = Color.White, modifier = Modifier.size(44.dp).clip(CircleShape).pressable(a.mic).padding(10.dp))
+            Spacer(Modifier.width(4.dp))
             AnimatedContent(when { busy -> 2; canSend -> 1; else -> 0 }, label = "act") { mode ->
                 when (mode) {
-                    2 -> Icon(Icons.Rounded.Stop, "Stop", tint = Color.Black, modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White).pressable(a.stop).padding(13.dp))
-                    1 -> Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Send", tint = Color.Black, modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White).pressable(onSend).padding(13.dp))
-                    else -> Icon(Icons.Rounded.GraphicEq, "Talk to Nebula", tint = Color.White,
-                        modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).pressable({ a.live("voice") }).padding(12.dp))
+                    2 -> Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF141414)).pressable(a.stop), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(16.dp).border(2.dp, Color.White, RoundedCornerShape(4.dp)).semantics { contentDescription = "Stop" })
+                    }
+                    1 -> Icon(Icons.Rounded.ArrowUpward, "Send", tint = Color.White, modifier = Modifier.size(52.dp).clip(CircleShape).background(GSend).pressable(onSend).padding(14.dp))
+                    else -> Icon(Icons.Rounded.GraphicEq, "Nebula Live", tint = Color.White,
+                        modifier = Modifier.size(52.dp).clip(CircleShape).background(GBlue).pressable({ a.live("voice") }).padding(14.dp))
                 }
             }
         }

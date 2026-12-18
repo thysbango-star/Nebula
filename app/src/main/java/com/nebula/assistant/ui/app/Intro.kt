@@ -94,7 +94,7 @@ fun Intro(onDone: () -> Unit) {
 @Composable
 private fun Art(kind: Int) {
     when (kind) {
-        0 -> NebulaOrb(190.dp, state = CoinState.IDLE)
+        0 -> NebulaLogoMark(150.dp, gradient = true)
         1 -> Box(contentAlignment = Alignment.Center) { NebulaOrb(150.dp, state = CoinState.LISTENING, level = 0.4f) }
         2 -> Canvas(Modifier.size(220.dp)) {
             val c = Offset(size.width / 2, size.height / 2)

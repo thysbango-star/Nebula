@@ -9,6 +9,7 @@ on:
     paths:
       - 'app/src/main/java/com/nebula/assistant/voice/**'
       - 'app/src/test/java/com/nebula/assistant/voice/**'
+      - 'app/src/main/java/com/nebula/assistant/ui/app/**'
       - '.github/workflows/presence-film.yml'
   workflow_dispatch:
 

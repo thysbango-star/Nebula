@@ -109,17 +109,13 @@ fun EmberGlow(modifier: Modifier, intensity: Float = 1f, energy: Float = 0f) {
 /** Nebula's mark: a warm orb with an orbit ring. */
 @Composable
 fun NebulaMark(size: Dp, modifier: Modifier = Modifier, spinning: Boolean = false) {
-    val p = Pal
+    // The 2027 mark in the brand colours; "spinning" (working) makes it breathe.
     val t = rememberInfiniteTransition(label = "mark")
-    val rot by t.animateFloat(0f, 360f, infiniteRepeatable(tween(if (spinning) 1400 else 9000, easing = LinearEasing)), label = "r")
-    Canvas(modifier.size(size)) {
-        val c = Offset(this.size.width / 2, this.size.height / 2)
-        val r = this.size.minDimension / 2
-        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF1C9), p.gold, p.flame, p.ruby), c + Offset(-r * 0.18f, -r * 0.2f), r * 0.75f), r * 0.46f, c)
-        rotateRing(c, r, rot, p.gold)
-    }
+    val k by t.animateFloat(1f, if (spinning) 0.86f else 1f, infiniteRepeatable(tween(700, easing = LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "k")
+    NebulaLogoMark(size, modifier.graphicsLayer { scaleX = k; scaleY = k }, gradient = true)
 }
 
+@Suppress("unused")
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.rotateRing(c: Offset, r: Float, rot: Float, color: Color) {
     val stroke = Stroke(r * 0.09f, cap = StrokeCap.Round)
     rotate(-18f, c) {

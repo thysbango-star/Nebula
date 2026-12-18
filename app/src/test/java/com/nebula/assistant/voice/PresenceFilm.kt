@@ -47,6 +47,39 @@ class PresenceFilm {
     private lateinit var out: File
     private var caption by mutableStateOf("")
     private var section by mutableStateOf("")
+    private var scene by mutableStateOf("boot")
+    private var thinking by mutableStateOf(false)
+    private var landed by mutableStateOf(0)
+
+    /** The real in-app composables (header, chat, composer, sidebar, glow), as the app lays them out. */
+    @Composable
+    private fun AppScene(which: String) {
+        com.nebula.assistant.ui.app.OnAurora {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if (which == "home") Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 0.78f to Color(0xFF050C1F), 1f to Color(0xFF172B70))))
+                com.nebula.assistant.ui.app.ThinkingBloom(active = thinking, warm = false, landed = landed)
+                Column(Modifier.fillMaxSize().padding(top = 28.dp)) {
+                    com.nebula.assistant.ui.app.Header("Simon", "auto", which != "home", false, {}, {}, {}, {}, 0, {})
+                    Box(Modifier.weight(1f)) {
+                        val msgs = when (which) {
+                            "home" -> emptyList()
+                            else -> listOf(
+                                com.nebula.assistant.data.ChatMessage(role = "user", text = "Hi"),
+                            ) + (if (which == "answer" || which == "image") listOf(com.nebula.assistant.data.ChatMessage(role = "assistant",
+                                text = "Hi Simon! Good to hear from you. What are we getting into today?")) else emptyList()) +
+                                (if (which == "image") listOf(com.nebula.assistant.data.ChatMessage(role = "user", text = "Generate an image of a dog")) else emptyList())
+                        }
+                        val live = com.nebula.assistant.ui.app.ChatLive(
+                            activity = if (which == "thinking" || which == "image") "Thinking…" else null, draft = null, model = "Gemini · Fast",
+                            coin = com.nebula.assistant.rovian.CoinState.IDLE,
+                            images = if (which == "image") listOf(com.nebula.assistant.agent.Jobs.Job(kind = "image", title = "dog", stage = "Creating your image")) else emptyList())
+                        com.nebula.assistant.ui.app.ChatScreen(msgs, emptyMap(), emptyMap(), live, true, "Simon", com.nebula.assistant.ui.app.ChatActions({ _, _ -> }, {}, {}, { _, _ -> }, {}, {}, {})) {}
+                    }
+                }
+                if (which == "drawer") com.nebula.assistant.ui.app.SideDrawer("Simon", emptyList(), null, emptyList(), emptyList(), {}, {}, {}, {}, {}, {})
+            }
+        }
+    }
 
     @Test
     fun film() {
@@ -58,10 +91,16 @@ class PresenceFilm {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             Box(Modifier.fillMaxSize()) {
-                HomeScreen()
-                GlowOverlay()
-                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = (ISLAND_BOTTOM_DP - ISLAND_GLOW_DP).dp)) {
-                    CallIsland(onPlus = {}, onLive = {}, liveReady = true)
+                when (scene) {
+                    "boot" -> com.nebula.assistant.ui.app.OnAurora { com.nebula.assistant.ui.app.LogoBoot {} }
+                    "call" -> {
+                        HomeScreen()
+                        GlowOverlay()
+                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = (ISLAND_BOTTOM_DP - ISLAND_GLOW_DP).dp)) {
+                            CallIsland(onPlus = {}, onLive = {}, liveReady = true)
+                        }
+                    }
+                    else -> AppScene(scene)
                 }
                 Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xCC0B0B0F)).padding(horizontal = 18.dp, vertical = 10.dp)) {
                     Text(section.uppercase(), color = Color(0xFFF2A31B), style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.6.sp))
@@ -75,31 +114,41 @@ class PresenceFilm {
     // ------------------------------------------------------------------ the reel
 
     private fun script() {
-        section = "Nebula Adaptive Presence"
-        hold(0.7, "Your phone, before Nebula")
+        section = "Boot"; scene = "boot"
+        hold(2.9, "The Nebula mark, traced in light, then filled"); snap("boot")
+        section = "Call-up (out of app)"; scene = "call"
+        hold(0.5, "Your phone, before Nebula")
         conversation(full = true)
+        section = "In the app"; scene = "home"
+        hold(1.2, "Home: greeting, Chat / Task, blue light rising"); snap("home")
+        scene = "thinking"; thinking = true
+        hold(1.6, "Sent: blue light blooms from the top while Nebula thinks"); snap("thinking")
+        scene = "answer"; thinking = false; landed++
+        hold(0.5, "The answer lands: the light flashes and clears"); snap("landed")
+        hold(1.4); snap("answer")
+        scene = "image"; thinking = true
+        hold(1.8, "Making an image: a placeholder that becomes the picture"); snap("image")
+        thinking = false
+        scene = "drawer"
+        hold(1.2, "Sidebar"); snap("drawer")
+    }
 
-        for (style in listOf(GlassStyle.PEARL, GlassStyle.AURORA, GlassStyle.MATTED)) {
-            Glass.style.value = style
-            section = "Rovian Glass · ${style.label}"
-            hold(0.4, style.note)
-            conversation(full = false)
-        }
-        Glass.style.value = GlassStyle.OBSIDIAN
-        section = "Blur available (Android 12+)"
-        Glass.blur.value = true
-        start(); hold(1.0, "Clearer glass over the really blurred screen"); speak(1.6, "Listening, clearer glass")
-        think(1.0); respond("Clear glass, same light.", 1.6); dismiss()
-        Glass.blur.value = false
+    private fun snap(name: String) {
+        val v = (rule.activity.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0)
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(android.graphics.Canvas(bmp))
+        File(out, "still-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
     }
 
     private fun conversation(full: Boolean) {
         start()
-        hold(if (full) 1.0 else 0.8, "Activation — the pill widens as it arrives")
-        speak(if (full) 2.6 else 1.6, "Listening — bars follow your microphone")
+        hold(0.35, "Activation — the dots wash in, the pill arrives"); if (full) snap("call-arrive")
+        hold(if (full) 0.65 else 0.45)
+        speak(if (full) 2.6 else 1.6, "Listening — bars follow your microphone"); if (full) snap("call-listen")
         if (full) { VoiceState.level(0f); hold(0.6, "Silence — the bars settle into a quiet ripple") }
-        think(if (full) 2.4 else 1.2)
-        respond("Tomorrow looks sunny in Johannesburg, around 27 degrees, with a light breeze after lunch.", if (full) 3.2 else 1.8)
+        think(if (full) 2.4 else 1.2); if (full) snap("call-think")
+        respond("Tomorrow looks sunny in Johannesburg, around 27 degrees, with a light breeze after lunch.", if (full) 3.2 else 1.8); if (full) snap("call-answer")
         if (full) {
             // Voice Interrupt: you talk over Nebula.
             VoiceState.update { it.copy(phase = VoiceState.Phase.LISTENING, transcript = "", level = 0f, followUp = false) }
@@ -157,7 +206,7 @@ class PresenceFilm {
 
     @Composable
     private fun HomeScreen() {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF6F7A96), Color(0xFF8C8AA8), Color(0xFFB9A7B4), Color(0xFF5A5F78))))) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF5E5D5C), Color(0xFF6E6D6B), Color(0xFF777674), Color(0xFF6A6968))))) {
             Column(Modifier.padding(top = 70.dp, start = 26.dp)) {
                 Text("9:41", color = Color.White, style = TextStyle(fontSize = 64.sp, fontWeight = FontWeight.Light))
                 Text("Wednesday, 16 December", color = Color.White.copy(alpha = 0.85f), style = TextStyle(fontSize = 15.sp))
@@ -193,7 +242,7 @@ class PresenceFilm {
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.INHERIT).start()
             raw = java.io.BufferedOutputStream(ffmpeg!!.outputStream, 1 shl 22)
         }
-        if (frame % 60 == 0) File(out, "still-%05d.png".format(frame)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
         val r = raw
         if (r != null) {
             val buf = java.nio.ByteBuffer.allocate(w * h * 4); bmp.copyPixelsToBuffer(buf); r.write(buf.array())
