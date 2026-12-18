@@ -39,6 +39,8 @@ object Jobs {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Called when a job settles (e.g. Nebula Live says it out loud, while the conversation carries on). */
+    @Volatile var onSettled: ((Job) -> Unit)? = null
     private val _jobs = MutableStateFlow<List<Job>>(emptyList())
     val jobs: StateFlow<List<Job>> = _jobs.asStateFlow()
 
@@ -62,11 +64,13 @@ object Jobs {
                     stage = if (o.fileId != null) "Ready" else "Couldn't finish", progress = 1f, finishedAt = System.currentTimeMillis()) }
                 conversationId?.let { Store.addMessage(it, ChatMessage(role = if (o.fileId != null) "assistant" else "error", text = o.message, fileIds = listOfNotNull(o.fileId))) }
                 Sounds.play(app, if (o.fileId != null) NebulaSound.SUCCESS else NebulaSound.FAILURE)
+                _jobs.value.firstOrNull { it.id == job.id }?.let { j -> runCatching { onSettled?.invoke(j) } }
             }.onFailure { e ->
                 val msg = "I couldn't finish ${if (kind == "image") "the image" else "the document"}: ${e.message ?: "something went wrong"}."
                 update(job.id) { it.copy(status = Status.FAILED, stage = "Couldn't finish", note = msg, finishedAt = System.currentTimeMillis()) }
                 conversationId?.let { Store.addMessage(it, ChatMessage(role = "error", text = msg)) }
                 Sounds.play(app, NebulaSound.FAILURE)
+                _jobs.value.firstOrNull { it.id == job.id }?.let { j -> runCatching { onSettled?.invoke(j) } }
             }
         }
         return job

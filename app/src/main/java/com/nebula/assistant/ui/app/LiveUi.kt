@@ -1,5 +1,7 @@
 package com.nebula.assistant.ui.app
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.blur
 import android.Manifest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.animation.AnimatedVisibility
@@ -208,15 +210,30 @@ fun LiveScreen(prefs: NebulaPrefs, start: String, conversation: String, onClose:
                 Text("Share screen with Live", style = MaterialTheme.typography.labelLarge, color = Color.White)
             }
 
-            // the control bar
-            Row(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp).fillMaxWidth().clip(CircleShape).background(Color(0xE6151519))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape).padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BarBtn(Icons.Rounded.Add, "Show a photo", false) { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                BarBtn(Icons.Rounded.Videocam, "Camera", cam) { camera() }
-                com.nebula.assistant.live.VoiceBlob(level, if (muted) 0f else mic, Modifier.weight(1f).height(48.dp))
-                BarBtn(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (muted) "Unmute" else "Mute", muted) { Live.setMuted(!muted) }
-                Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFE5484D)).pressable(::end), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Close, "End Live", tint = Color.White, modifier = Modifier.size(24.dp))
+            // The Live pill (as circled in the reference): dark frosted glass, the Nebula Liquid Engine flowing along its
+            // lower half in electric blue, and its light spilling out beneath. Plain white icons, a quiet caption.
+            val lv = maxOf(level, if (muted) 0f else mic * 0.8f)
+            val liquid = com.nebula.assistant.voice.rememberLiquid(com.nebula.assistant.live.liveMood(), lv, fill = 0.42f + 0.22f * lv)
+            Box(Modifier.padding(horizontal = 20.dp).padding(bottom = 18.dp).fillMaxWidth().height(76.dp)) {
+                // the glow beneath and around the pill
+                com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize().padding(horizontal = 6.dp).graphicsLayer { translationY = 14.dp.toPx() }
+                    .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier), alpha = 0.85f, grain = 0f)
+                Box(Modifier.matchParentSize().clip(CircleShape).background(Color(0xF01B1D25))) {
+                    com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize())
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.07f), 0.3f to Color.Transparent)))
+                    Row(Modifier.matchParentSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PillIcon(Icons.Rounded.Add, "Show a photo", false) { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        PillIcon(Icons.Rounded.Videocam, "Camera", cam) { camera() }
+                        Text(when {
+                            muted -> "Muted"
+                            coin == CoinState.THINKING || coin == CoinState.TOOL_EXECUTION -> "Thinking…"
+                            coin == CoinState.RESPONDING -> "Nebula is speaking"
+                            else -> "Ask Nebula…"
+                        }, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
+                        PillIcon(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (muted) "Unmute" else "Mute", muted) { Live.setMuted(!muted) }
+                        PillIcon(Icons.Rounded.Close, "End Live", false, ::end)
+                    }
                 }
             }
         }
@@ -227,21 +244,13 @@ private fun statusOf(c: CoinState) = when (c) {
     CoinState.RESPONDING -> "Speaking"; CoinState.THINKING, CoinState.TOOL_EXECUTION -> "Thinking"; else -> "Listening"
 }
 
-/** Nebula's gradient rising from the bottom of the black screen, breathing with the voices. */
+/** The Liquid Engine rising softly from the bottom of the black screen, breathing with the voices. */
 @Composable
 private fun BottomGlow(level: Float, mic: Float, modifier: Modifier) {
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "glow")
-    val k by t.animateFloat(0f, 6.2832f, androidx.compose.animation.core.infiniteRepeatable(tween(9000, easing = androidx.compose.animation.core.LinearEasing)), label = "k")
-    val lv by androidx.compose.animation.core.animateFloatAsState(maxOf(level, mic * 0.7f), androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 200f), label = "lv")
-    androidx.compose.foundation.Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val rise = 0.34f + lv * 0.12f
-        com.nebula.assistant.live.LiveColors.forEachIndexed { i, c ->
-            val x = w * (0.1f + i * 0.2f) + kotlin.math.sin(k + i * 1.7f) * w * 0.08f
-            val r = w * (0.62f + lv * 0.25f)
-            val o = androidx.compose.ui.geometry.Offset(x, h * (1.12f - rise + 0.3f))
-            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.55f), c.copy(alpha = 0.18f), Color.Transparent), o, r), r, o)
-        }
+    val liquid = com.nebula.assistant.voice.rememberLiquid(com.nebula.assistant.live.liveMood(), maxOf(level, mic * 0.7f), fill = 0.3f + 0.08f * maxOf(level, mic))
+    Box(modifier) {
+        com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize()
+            .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(40.dp) else Modifier), alpha = 0.7f, grain = 0f)
     }
 }
 
@@ -249,6 +258,15 @@ private fun BottomGlow(level: Float, mic: Float, modifier: Modifier) {
 private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).pressable(onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** A plain white icon in the Live pill; when switched on it sits in a soft white circle (animated, not swapped). */
+@Composable
+private fun PillIcon(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, tween(200), label = "on")
+    Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.9f * k)).pressable(onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = androidx.compose.ui.graphics.lerp(Color.White, Color.Black, k), modifier = Modifier.size(26.dp))
     }
 }
 

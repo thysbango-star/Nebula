@@ -70,9 +70,11 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
 
     /** From the island: end the quick voice session and carry on in Nebula Live (with the screen if asked). */
     private fun goLive(screen: Boolean) {
-        VoiceState.onStop?.invoke()
+        // A morph, not a swap: the Live bar grows out of the pill where it sits, and the pill only steps away once
+        // the bar has taken its place.
         com.nebula.assistant.live.Live.start(service, null)
         com.nebula.assistant.live.Live.setMinimized(true)
+        main.postDelayed({ VoiceState.onStop?.invoke() }, 240)
         if (screen) service.startActivity(Intent(service, com.nebula.assistant.live.LiveScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     private var clickView: ComposeView? = null
@@ -146,7 +148,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         // Nebula Live minimised: a floating bar near the bottom, above other apps (touchable, sized to itself).
         val lp2 = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.BOTTOM; y = dp(64f); title = "Nebula Live"
+            gravity = Gravity.BOTTOM; y = dp(46f); title = "Nebula Live"   // centred where the call-up pill sits, so one becomes the other
         }
         liveView = compose {
             com.nebula.assistant.live.LiveMiniBar(onOpen = { openApp(null, null) }, onShare = {

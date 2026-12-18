@@ -32,7 +32,17 @@ object Coin {
     private val thanks = Regex("^(ok(ay)?[, ]*)?(thanks|thank you|thx|ta|cheers|appreciate it|great,? thanks|perfect,? thanks)([, ]*(so much|a lot|nebula))*[.! ]*$", RegexOption.IGNORE_CASE)
 
     /** The user is closing the conversation, not asking anything. */
-    fun isGoodbye(text: String) = bye.matches(text.trim())
+    fun isGoodbye(text: String): Boolean {
+        if (bye.matches(text.trim())) return true
+        // Natural goodbyes ("Bye-bye.", "Okay, bye then", "Alright cool, talk to you later, Nebula"): a short closing
+        // line that says goodbye and doesn't ask for anything more.
+        val t = " " + text.lowercase().replace('-', ' ').replace(Regex("[^a-z' ]"), " ").replace(Regex("\\s+"), " ").trim() + " "
+        val words = t.trim().split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty() || words.size > 9 || text.contains('?')) return false
+        if (Regex(" (but|can you|could you|please|what|how|why|when|where|who|tell me|remind|set|open|play|send|call) ").containsMatchIn(t)) return false
+        return listOf(" bye ", " goodbye ", " good bye ", " see you", " see ya ", " good night ", " goodnight ", " talk later ", " talk to you later ",
+            " catch you ", " that's all ", " thats all ", " i'm done ", " im done ", " that's it for now ", " later nebula ", " ciao ", " totsiens ").any { t.contains(it) }
+    }
 
     /** COIN endpointing: the sentence stops on a connector or a filler ("to", "and", "uh"), so you're mid-thought. */
     fun unfinished(text: String): Boolean {

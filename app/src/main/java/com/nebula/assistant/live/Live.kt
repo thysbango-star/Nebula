@@ -118,6 +118,15 @@ object Live {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         endAfterTurn = false; echo = 0.0; loud = 0
         tools = com.nebula.assistant.agent.ToolExecutor(app!!, prefs!!, com.nebula.assistant.agent.AiClient(prefs!!))
+        // COX Tier 2: work started in this call (a document, an image) finishes in the background; when it does,
+        // Nebula tells you in a sentence and carries on with whatever you're talking about now.
+        com.nebula.assistant.agent.Jobs.onSettled = { j ->
+            if (active) {
+                add("nebula", "· ${if (j.kind == "image") "image" else "document"} ready: ${j.title.take(60)}")
+                sendNote("(Background update, not something the user said: ${j.note} It's in the chat and in Files. " +
+                    "Tell the user in one short, natural sentence, then carry on with what you were talking about.)")
+            }
+        }
         communicationAudio(true)
         ContextCompat.startForegroundService(ctx, Intent(ctx, LiveService::class.java))
         startPlayer()
@@ -161,6 +170,13 @@ object Live {
         val turn = JSONObject().put("role", "user").put("parts", JSONArray().put(part))
         val content = JSONObject().put("turns", JSONArray().put(turn)).put("turnComplete", true)
         ws?.send(JSONObject().put("clientContent", content).toString())
+    }
+
+    /** A note for Nebula only (never shown as if you'd said it). */
+    private fun sendNote(text: String) {
+        if (!ready || text.isBlank()) return
+        ws?.send(JSONObject().put("clientContent", JSONObject().put("turns", JSONArray().put(JSONObject().put("role", "user")
+            .put("parts", JSONArray().put(JSONObject().put("text", text))))).put("turnComplete", true)).toString())
     }
 
     fun sendText(text: String) {

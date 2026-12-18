@@ -55,43 +55,29 @@ import kotlin.math.sin
 /** Nebula's gradient, used for the voice light in Live. */
 val LiveColors = listOf(Color(0xFF1D5CE0), Color(0xFF9CC6F6), Color(0xFFFAF7F2), Color(0xFFDE975E), Color(0xFFF0631A))
 
+/** Live's mood for the Liquid Engine, from what Nebula is doing. */
+@Composable
+fun liveMood(): com.nebula.assistant.voice.LiquidEngine.Mood {
+    val coin by com.nebula.assistant.rovian.Coin.state.collectAsState()
+    return when (coin) {
+        com.nebula.assistant.rovian.CoinState.THINKING, com.nebula.assistant.rovian.CoinState.TOOL_EXECUTION -> com.nebula.assistant.voice.LiquidEngine.Mood.THINKING
+        com.nebula.assistant.rovian.CoinState.RESPONDING -> com.nebula.assistant.voice.LiquidEngine.Mood.SPEAKING
+        else -> com.nebula.assistant.voice.LiquidEngine.Mood.LISTENING
+    }
+}
+
 /**
- * The voice light at the heart of the Live bar, shaped like Gemini's: a tall dark glass capsule with Nebula's
- * liquid light filling it from the bottom. The surface rolls as a soft wave, rises and brightens with the voice
- * (yours while you talk, Nebula's while it speaks), with a cream gloss along the crest; the edges are feathered.
+ * The voice light at the heart of the Live bar: a dark, matte glass capsule with the Nebula Liquid Engine flowing
+ * inside it, filling from the bottom and rising and brightening with the voice (yours, then Nebula's).
  */
 @Composable
 fun VoiceBlob(level: Float, mic: Float, modifier: Modifier = Modifier) {
-    val t = rememberInfiniteTransition(label = "blob")
-    val k by t.animateFloat(0f, 6.2832f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "k")
-    val lv by animateFloatAsState(maxOf(level, mic * 0.8f).coerceIn(0f, 1f), spring(dampingRatio = 0.6f, stiffness = 260f), label = "lv")
-    val path = remember { androidx.compose.ui.graphics.Path() }
-    Canvas(modifier.clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF24262E), Color(0xFF14161C), Color(0xFF0C0D12))))) {
-        val w = size.width; val h = size.height
-        val liquid = Brush.horizontalGradient(LiveColors.map { it })
-        // feathered layers: wide and faint first, then the body
-        for (layer in 0 until 9) {
-            val lift = (8 - layer) * h * 0.022f
-            val crest = h * (0.62f - 0.26f * lv) - lift
-            path.reset(); path.moveTo(0f, h)
-            var x = 0f
-            while (x <= w + 4f) {
-                val u = x / w
-                val y = crest + sin(u * 6.2832f * 0.9f + k + layer * 0.4f) * h * (0.06f + 0.06f * lv) +
-                    sin(u * 6.2832f * 1.7f - k * 1.6f) * h * 0.035f
-                path.lineTo(x, y); x += w / 48f
-            }
-            path.lineTo(w, h); path.close()
-            drawPath(path, liquid, alpha = if (layer == 8) 0.9f else 0.07f + 0.01f * layer)
-        }
-        // gloss: light along the crest and a cream core where the wave is highest
-        val crest = h * (0.62f - 0.26f * lv)
-        drawRect(Brush.verticalGradient(0f to Color.Transparent, ((crest - h * 0.08f) / h).coerceIn(0f, 1f) to Color.Transparent,
-            (crest / h + 0.04f).coerceIn(0f, 1f) to Color(0xFFFAF7F2).copy(alpha = 0.32f + 0.25f * lv), 1f to Color.Transparent))
-        drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.18f + 0.2f * lv), Color.Transparent),
-            Offset(w * (0.5f + 0.18f * sin(k)), crest + h * 0.1f), w * 0.4f))
-        // top reflection on the glass
-        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.07f), 0.18f to Color.Transparent))
+    val lv = maxOf(level, mic * 0.8f).coerceIn(0f, 1f)
+    val liquid = com.nebula.assistant.voice.rememberLiquid(liveMood(), lv, fill = 0.42f + 0.3f * lv)
+    Box(modifier.clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF24262E), Color(0xFF14161C), Color(0xFF0C0D12))))) {
+        com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize())
+        // matte glass on top: a soft reflection along the upper edge
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.08f), 0.22f to Color.Transparent)))
     }
 }
 
@@ -131,8 +117,7 @@ fun LiveMiniBar(onOpen: () -> Unit, onShare: () -> Unit) {
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).graphicsLayer {
             val a = appear.value
-            alpha = (a * 2f).coerceAtMost(1f); translationY = (1f - a) * 24.dp.toPx()
-            scaleX = 0.9f + 0.1f * a; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+            alpha = (a * 3f).coerceAtMost(1f); translationY = (1f - a) * 10.dp.toPx()
         }, horizontalAlignment = Alignment.CenterHorizontally) {
         ApprovalCard(Modifier.padding(bottom = 8.dp))
         androidx.compose.animation.AnimatedVisibility(!last.isNullOrBlank(),
@@ -143,24 +128,32 @@ fun LiveMiniBar(onOpen: () -> Unit, onShare: () -> Unit) {
                 modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xF2141418))
                     .animateContentSize(spring(dampingRatio = 0.9f, stiffness = 500f)).padding(horizontal = 18.dp, vertical = 14.dp))
         }
+        // Morph from the call-up pill: the capsule starts at the pill's width and narrows while the round buttons
+        // spring out from behind it, the inner ones first.
+        val a = appear.value
+        fun Modifier.out(slot: Float) = graphicsLayer {
+            val k = (a * 1.15f - kotlin.math.abs(slot) * 0.08f).coerceIn(0f, 1f)
+            translationX = -slot * (1f - k) * 64.dp.toPx(); alpha = k; scaleX = 0.6f + 0.4f * k; scaleY = 0.6f + 0.4f * k
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MiniBtn(Icons.Rounded.Add, "Open Nebula", false, onOpen)
-            MiniBtn(if (source == Live.Source.SCREEN) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare, "Share screen", source == Live.Source.SCREEN) {
+            MiniBtn(Icons.Rounded.Add, "Open Nebula", false, Modifier.out(-2f), onOpen)
+            MiniBtn(if (source == Live.Source.SCREEN) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare, "Share screen", source == Live.Source.SCREEN, Modifier.out(-1f)) {
                 if (source == Live.Source.SCREEN) Live.setSource(Live.Source.NONE) else onShare()
             }
-            VoiceBlob(level, if (muted) 0f else mic, Modifier.weight(1f).height(68.dp).clickable(none, null, onClick = onOpen))
-            MiniBtn(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (muted) "Unmute" else "Mute", muted) { Live.setMuted(!muted) }
-            MiniBtn(Icons.Rounded.Close, "End Live", false) { Live.stop() }
+            VoiceBlob(level, if (muted) 0f else mic, Modifier.weight(1f).height(68.dp)
+                .graphicsLayer { scaleX = 1f + 0.85f * (1f - a) }.clickable(none, null, onClick = onOpen))
+            MiniBtn(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (muted) "Unmute" else "Mute", muted, Modifier.out(1f)) { Live.setMuted(!muted) }
+            MiniBtn(Icons.Rounded.Close, "End Live", false, Modifier.out(2f)) { Live.stop() }
         }
     }
 }
 
 /** Gemini's floating round button: near-black glass with a faint indigo rim; white when switched on. */
 @Composable
-private fun MiniBtn(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+private fun MiniBtn(icon: ImageVector, label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val bg by androidx.compose.animation.animateColorAsState(if (on) Color.White else Color(0xFF08080E), tween(200), label = "bg")
     val fg by androidx.compose.animation.animateColorAsState(if (on) Color.Black else Color.White, tween(200), label = "fg")
-    Box(Modifier.size(52.dp).clip(CircleShape).background(bg)
+    Box(modifier.size(52.dp).clip(CircleShape).background(bg)
         .background(Brush.radialGradient(listOf(Color.Transparent, Color(0xFF2E2B4A).copy(alpha = if (on) 0f else 0.9f)), radius = 90f))
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = fg, modifier = Modifier.size(26.dp))

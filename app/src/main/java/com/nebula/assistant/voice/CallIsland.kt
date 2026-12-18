@@ -172,6 +172,16 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
     val e = enter.value
 
     val engine = rememberPillEngine(presence.mood(s.phase), s.level, reduced)
+    // The Nebula Liquid Engine in and around the pill: it lights up while Nebula listens, thinks and speaks.
+    val liquidMood = when (presence) {
+        Presence.ACTIVATION, Presence.LISTENING -> LiquidEngine.Mood.LISTENING
+        Presence.PROCESSING -> LiquidEngine.Mood.THINKING
+        Presence.RESPONDING -> if (s.phase == VoiceState.Phase.SPEAKING) LiquidEngine.Mood.SPEAKING else LiquidEngine.Mood.IDLE
+        else -> LiquidEngine.Mood.IDLE
+    }
+    val liquid = rememberLiquid(liquidMood, s.level, fill = 0.22f + 0.12f * s.level)
+    val glowAmt by animateFloatAsState(when (liquidMood) { LiquidEngine.Mood.IDLE -> 0.25f; LiquidEngine.Mood.THINKING -> 0.75f; else -> 1f } *
+        (if (presence == Presence.COMPACT) 0.5f else 1f), tween(450), label = "glow")
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val drag = remember { Animatable(0f) }
@@ -185,6 +195,12 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             onMinimise = { actions = false; PresenceState.minimised.value = true }, onClose = { actions = false; VoiceState.onStop?.invoke() })
 
         val sheet by animateFloatAsState(if (actions) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 420f), label = "sheet")
+        Box(contentAlignment = Alignment.BottomCenter) {
+        // the engine's light spilling out beneath and around the pill
+        LiquidSurface(liquid, Modifier.width(width * (0.58f + 0.42f * e) * 0.92f).height(band)
+            .graphicsLayer { translationY = drag.value + 12.dp.toPx() + (1f - e) * 26.dp.toPx(); alpha = shown * e }
+            .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier),
+            alpha = 0.75f * glowAmt * (1f - sheet), grain = 0f)
         NightPill(corner, lift = sheet, modifier = Modifier
             .graphicsLayer {
                 alpha = shown * (e * 2.2f).coerceAtMost(1f)
@@ -210,6 +226,8 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             }
             .semantics { contentDescription = "Nebula, ${presence.name.lowercase()}" },
         ) {
+            // the liquid along the pill's lower edge, under the glass
+            LiquidSurface(liquid, Modifier.matchParentSize(), alpha = 0.6f * glowAmt * (1f - sheet))
             Column {
                 // + : like Gemini, the pill grows upward into a sheet holding what you can do next.
                 AnimatedVisibility(actions,
@@ -241,6 +259,7 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             // the handle: says "this can be dragged"
             if (presence != Presence.COMPACT) Box(Modifier.align(Alignment.TopCenter).padding(top = 7.dp).size(width = 34.dp, height = 3.dp)
                 .clip(CircleShape).background(Color(0xFF4D4C51)))
+        }
         }
     }
 }
