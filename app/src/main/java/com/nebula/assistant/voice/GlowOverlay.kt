@@ -59,7 +59,8 @@ fun GlowOverlay() {
     val shade = remember { Animatable(0f) }    // the darkening behind the glass
 
     val open = presence != Presence.HIDDEN && presence != Presence.COMPACT
-    LaunchedEffect(open) { shade.animateTo(if (open) 1f else 0f, tween(if (open) 260 else 320)) }
+    // Gemini's screen dims over ~300 ms as the pill arrives, and lifts as quickly when it goes.
+    LaunchedEffect(open) { shade.animateTo(if (open) 1f else 0f, tween(if (open) 300 else 260, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f))) }
     LaunchedEffect(s.active, s.startedAt) {
         if (s.active && edgeOn && !reduced) {
             launch { travel.snapTo(0f); travel.animateTo(1f, tween(1500, easing = LinearEasing)) }

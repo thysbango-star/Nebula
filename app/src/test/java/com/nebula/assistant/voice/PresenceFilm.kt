@@ -94,6 +94,10 @@ class PresenceFilm {
             Box(Modifier.fillMaxSize()) {
                 when (scene) {
                     "boot" -> com.nebula.assistant.ui.app.OnAurora { com.nebula.assistant.ui.app.LogoBoot {} }
+                    "live" -> {
+                        HomeScreen()
+                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)) { com.nebula.assistant.live.LiveMiniBar({}, {}) }
+                    }
                     "call" -> {
                         HomeScreen()
                         GlowOverlay()
@@ -116,10 +120,18 @@ class PresenceFilm {
 
     private fun script() {
         section = "Boot"; scene = "boot"
-        hold(2.9, "The Nebula mark, traced in light, then filled"); snap("boot")
+        hold(0.9, "Light finds the edges of the mark"); snap("boot-1")
+        hold(0.75); snap("boot-2")
+        hold(0.55, "The ribbon sweeps in"); snap("boot-3")
+        hold(0.5); snap("boot-4")
+        hold(0.9)
         section = "Call-up (out of app)"; scene = "call"
         hold(0.5, "Your phone, before Nebula")
         conversation(full = true)
+        section = "Nebula Live (out of app)"; com.nebula.assistant.live.Live.setMinimized(true); scene = "live"
+        hold(0.6, "Live: floating buttons around the liquid light"); snap("live")
+        hold(0.8); snap("live-2")
+        com.nebula.assistant.live.Live.setMinimized(false)
         section = "In the app"; scene = "home"
         hold(1.2, "Home: greeting, Chat / Task, blue light rising"); snap("home")
         scene = "thinking"; thinking = true
@@ -144,8 +156,10 @@ class PresenceFilm {
 
     private fun conversation(full: Boolean) {
         start()
-        hold(0.35, "Activation — the dots wash in, the pill arrives"); if (full) snap("call-arrive")
-        hold(if (full) 0.65 else 0.45)
+        hold(0.1, "Activation — the pill springs out, the dots wash in"); if (full) snap("call-arrive-1")
+        hold(0.1); if (full) snap("call-arrive-2")
+        hold(0.25); if (full) snap("call-arrive-3")
+        hold(if (full) 0.55 else 0.45)
         speak(if (full) 2.6 else 1.6, "Listening — bars follow your microphone"); if (full) snap("call-listen")
         if (full) { VoiceState.level(0f); hold(0.6, "Silence — the bars settle into a quiet ripple") }
         think(if (full) 2.4 else 1.2); if (full) snap("call-think")

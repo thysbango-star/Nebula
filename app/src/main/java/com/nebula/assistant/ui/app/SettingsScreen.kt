@@ -254,6 +254,8 @@ private fun ConnectionsCheck(prefs: NebulaPrefs) {
                     else { val v = com.nebula.assistant.voice.Speaker(ctx).probe("eleven"); add(v == null, if (v == null) "ElevenLabs voice: working." else "ElevenLabs voice: $v") }
                     if (prefs.openaiKey.isBlank()) add(null, "OpenAI (optional): not added.")
                     else { val o = openAiCheck(prefs.openaiKey); add(o == null, if (o == null) "OpenAI: working." else "OpenAI: $o") }
+                    if (prefs.groqKey.isBlank()) add(null, "Groq (optional backup): not added.")
+                    else { val g = openAiCheck(prefs.groqKey, com.nebula.assistant.agent.AiClient.GROQ, com.nebula.assistant.agent.AiClient.GROQ_MODEL); add(g == null, if (g == null) "Groq: working." else "Groq: $g") }
                     busy = false
                 }
             }
@@ -262,13 +264,13 @@ private fun ConnectionsCheck(prefs: NebulaPrefs) {
 }
 
 /** A tiny real request to OpenAI. null = it answers; otherwise the plain reason (no credit, bad key…). */
-private suspend fun openAiCheck(key: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+private suspend fun openAiCheck(key: String, base: String = "https://api.openai.com/v1", model: String = com.nebula.assistant.agent.AiClient.OPENAI_MODEL): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
     runCatching {
-        val c = (java.net.URL("https://api.openai.com/v1/chat/completions").openConnection() as java.net.HttpURLConnection).apply {
+        val c = (java.net.URL("$base/chat/completions").openConnection() as java.net.HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true; connectTimeout = 8000; readTimeout = 20000
             setRequestProperty("Authorization", "Bearer ${key.trim()}"); setRequestProperty("Content-Type", "application/json")
         }
-        val body = org.json.JSONObject().put("model", com.nebula.assistant.agent.AiClient.OPENAI_MODEL)
+        val body = org.json.JSONObject().put("model", model)
             .put("messages", org.json.JSONArray().put(org.json.JSONObject().put("role", "user").put("content", "Say hi.")))
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         val code = c.responseCode
@@ -941,13 +943,16 @@ private fun IntelligenceGroup(prefs: NebulaPrefs) {
     var oai by remember { mutableStateOf("") }
     var hasGem by remember { mutableStateOf(prefs.geminiKey.isNotBlank()) }
     var hasOai by remember { mutableStateOf(prefs.openaiKey.isNotBlank()) }
+    var grq by remember { mutableStateOf("") }
+    var hasGrq by remember { mutableStateOf(prefs.groqKey.isNotBlank()) }
     var mode by remember { mutableStateOf(prefs.intelMode) }
     var voice by remember { mutableStateOf(prefs.liveVoice) }
     var liveModel by remember { mutableStateOf(prefs.liveModel) }
-    Group("Rovian Intelligence 26.4", listOfNotNull("Gemini".takeIf { hasGem }, "OpenAI".takeIf { hasOai }).joinToString(" · ").ifBlank { "No keys" }, p.dim) {
+    Group("Rovian Intelligence 26.4", listOfNotNull("Gemini".takeIf { hasGem }, "OpenAI".takeIf { hasOai }, "Groq".takeIf { hasGrq }).joinToString(" · ").ifBlank { "No keys" }, p.dim) {
         Text("Gemini does everything: chat, thinking, vision, hearing, Nebula's voice, Live and images. OpenAI is optional: it steps in if Gemini can't answer, and makes OpenAI images.",
             style = MaterialTheme.typography.bodySmall, color = p.dim)
         KeyField("OpenAI API key", "Optional · from platform.openai.com · backup brain and images", hasOai, oai, { oai = it }) { prefs.openaiKey = oai; oai = ""; hasOai = prefs.openaiKey.isNotBlank() }
+        KeyField("Groq API key", "Optional · from console.groq.com · steps in for understanding and documents if OpenAI fails (never Nebula's voice)", hasGrq, grq, { grq = it }) { prefs.groqKey = grq; grq = ""; hasGrq = prefs.groqKey.isNotBlank() }
         Text("Model choice", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("auto" to "Auto", "fast" to "Fast", "reasoning" to "Think").forEach { (k, l) -> Chip(l, selected = mode == k) { mode = k; prefs.intelMode = k } }

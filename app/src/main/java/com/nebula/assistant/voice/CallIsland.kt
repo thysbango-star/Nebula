@@ -55,6 +55,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -157,27 +159,41 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
     val shown by tr.animateFloat({ if (reduced) tween(150) else motion(initialState, targetState, false) }, label = "alpha") { if (it == Presence.HIDDEN) 0f else 1f }
     val lift by tr.animateFloat({ motion(initialState, targetState, reduced) }, label = "lift") { when (it) { Presence.HIDDEN -> 0f; Presence.COMPACT -> 0.55f; else -> 1f } }
 
+    // Opening, timed from Gemini's call-up (measured frame by frame): the pill arrives at ~58% width, slightly low and
+    // soft-focus, and springs out to full width in ~150 ms; the chip follows ~240 ms later, the blue mic after it.
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(s.active, s.startedAt) {
+        if (s.active) {
+            enter.snapTo(0f)
+            delay(40)   // let the window be shown and laid out first
+            if (reduced) enter.snapTo(1f) else enter.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 360f))
+        }
+    }
+    val e = enter.value
+
     val engine = rememberPillEngine(presence.mood(s.phase), s.level, reduced)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val drag = remember { Animatable(0f) }
     val dismissAt = with(density) { 56.dp.toPx() }
 
-    Column(Modifier.padding(horizontal = ISLAND_GLOW_DP.dp).padding(top = ISLAND_GLOW_DP.dp, bottom = ISLAND_GLOW_DP.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = ISLAND_GLOW_DP.dp).padding(top = ISLAND_GLOW_DP.dp, bottom = ISLAND_GLOW_DP.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         // Above the pill: "Share screen with Live" (like Gemini), or the actions row from +.
-        Above(Modifier.width(width), actions, liveReady && (presence == Presence.ACTIVATION || presence == Presence.LISTENING), liveReady, pal, clarity,
+        Above(Modifier.width(width), false, e > 0.98f && liveReady && !actions && (presence == Presence.ACTIVATION || presence == Presence.LISTENING), liveReady, pal, clarity,
             onOpen = { actions = false; onPlus() }, onLive = { screen -> actions = false; onLive(screen) },
             onMinimise = { actions = false; PresenceState.minimised.value = true }, onClose = { actions = false; VoiceState.onStop?.invoke() })
 
-        NightPill(corner, modifier = Modifier
+        val sheet by animateFloatAsState(if (actions) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 420f), label = "sheet")
+        NightPill(corner, lift = sheet, modifier = Modifier
             .graphicsLayer {
-                alpha = shown
-                translationY = drag.value + (1f - shown) * 18.dp.toPx()
+                alpha = shown * (e * 2.2f).coerceAtMost(1f)
+                translationY = drag.value + (1f - shown) * 18.dp.toPx() + (1f - e) * 26.dp.toPx()
                 scaleY = 0.9f + 0.1f * shown
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
             }
-            .width(width)
+            .then(if (android.os.Build.VERSION.SDK_INT >= 31 && e < 0.99f && !reduced) Modifier.blur(((1f - e) * 14f).coerceAtLeast(0f).dp) else Modifier)
+            .width(width * (0.58f + 0.42f * e))
             .pointerInput(presence) {
                 // Swipe down to dismiss; on the compact capsule, swipe up to expand.
                 detectVerticalDragGestures(
@@ -195,6 +211,17 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             .semantics { contentDescription = "Nebula, ${presence.name.lowercase()}" },
         ) {
             Column {
+                // + : like Gemini, the pill grows upward into a sheet holding what you can do next.
+                AnimatedVisibility(actions,
+                    enter = fadeIn(tween(180, delayMillis = 60)) + expandVertically(spring(dampingRatio = 0.86f, stiffness = 420f), expandFrom = Alignment.Bottom),
+                    exit = fadeOut(tween(120)) + shrinkVertically(spring(dampingRatio = 1f, stiffness = 600f), shrinkTowards = Alignment.Bottom)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Tile(Icons.Rounded.OpenInNew, "Open", Modifier.weight(1f)) { actions = false; onPlus() }
+                        if (liveReady) Tile(Icons.Rounded.GraphicEq, "Live", Modifier.weight(1f)) { actions = false; onLive(false) }
+                        if (liveReady) Tile(Icons.Rounded.ScreenShare, "Screen", Modifier.weight(1f)) { actions = false; onLive(true) }
+                        Tile(Icons.Rounded.CloseFullscreen, "Minimise", Modifier.weight(1f)) { actions = false; PresenceState.minimised.value = true }
+                    }
+                }
                 // RESPONDING: the pill has grown into a panel; the answer lives inside the same glass.
                 val answer = s.reply.takeIf { it.isNotBlank() && presence == Presence.RESPONDING }
                 AnimatedVisibility(answer != null,
@@ -233,8 +260,8 @@ private fun Above(modifier: Modifier, actions: Boolean, share: Boolean, liveRead
             }
         }
         AnimatedVisibility(!actions && share,
-            enter = fadeIn(spring(stiffness = Spring.StiffnessLow)) + slideInVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)) { it / 2 },
-            exit = fadeOut(spring(stiffness = 900f))) {
+            enter = fadeIn(tween(220, delayMillis = 200)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) { it / 3 },
+            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 4 }) {
             Chip(Icons.Rounded.ScreenShare, "Share screen with Live", pal, clarity, Modifier.padding(bottom = 10.dp)) { onLive(true) }
         }
     }
@@ -252,7 +279,7 @@ private val MicBlue = Color(0xFF2B50A6)
  * warming to a dark graphite at the bottom, with a faint indigo rim on the sides and lower edge and a soft shadow.
  */
 @Composable
-private fun NightPill(corner: Dp, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+private fun NightPill(corner: Dp, lift: Float = 0f, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     val shape = RoundedCornerShape(corner)
     Box(modifier
         .drawBehind {
@@ -263,7 +290,9 @@ private fun NightPill(corner: Dp, modifier: Modifier = Modifier, content: @Compo
         }
         .clip(shape)
         .drawBehind {
-            drawRect(Brush.verticalGradient(0f to PillTop, 0.4f to PillTop, 1f to PillBottom))
+            // the + sheet lifts to Gemini's graphite
+            val top = androidx.compose.ui.graphics.lerp(PillTop, Color(0xFF26262B), lift)
+            drawRect(Brush.verticalGradient(0f to top, 0.4f to top, 1f to androidx.compose.ui.graphics.lerp(PillBottom, Color(0xFF26262B), lift)))
             // indigo rim: sides and lower edge
             val e = 14.dp.toPx()
             drawRect(Brush.horizontalGradient(0f to PillRim.copy(alpha = 0.85f), e / size.width to Color.Transparent,
@@ -301,7 +330,7 @@ private fun PillRow(engine: PillEngine, s: VoiceState.Session, presence: Presenc
             presence == Presence.LISTENING && s.transcript.isNotBlank() -> "words"
             else -> "wave"
         }
-        Crossfade(middle, Modifier.weight(1f), animationSpec = tween(180), label = "middle") { m ->
+        Crossfade(middle, Modifier.weight(1f), animationSpec = tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)), label = "middle") { m ->
             Box(Modifier.fillMaxWidth(), contentAlignment = if (m == "wave") Alignment.Center else Alignment.CenterStart) {
                 when (m) {
                     "ask" -> Text("Ask Nebula", color = Color.White, fontSize = 21.sp, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
@@ -312,13 +341,17 @@ private fun PillRow(engine: PillEngine, s: VoiceState.Session, presence: Presenc
         }
         // The mic: solid blue while Nebula listens, dark otherwise. Tap: "I'm done" / "ask again".
         val listening = presence == Presence.LISTENING || presence == Presence.ACTIVATION
-        val lit by animateFloatAsState(if (listening) 1f else 0f, tween(200), label = "lit")
+        val lit by animateFloatAsState(if (listening) 1f else 0f, tween(260, delayMillis = if (listening) 180 else 0), label = "lit")
         Box(Modifier.size(48.dp).clip(CircleShape).background(androidx.compose.ui.graphics.lerp(Color(0xFF1A1A22), MicBlue, lit))
             .clickable { VoiceState.onAgain?.invoke() }, contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Mic, if (listening) "Done talking" else "Ask again", tint = Color.White, modifier = Modifier.size(24.dp))
         }
         // Like Gemini: the Live button sits beside the mic only while the pill first opens.
-        if (liveReady && presence == Presence.ACTIVATION) { Spacer(Modifier.width(4.dp)); RoundIcon(Icons.Rounded.GraphicEq, "Nebula Live", Color.White, onLive) }
+        androidx.compose.animation.AnimatedVisibility(liveReady && presence == Presence.ACTIVATION,
+            enter = fadeIn(tween(200, delayMillis = 120)) + androidx.compose.animation.expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)),
+            exit = fadeOut(tween(140)) + androidx.compose.animation.shrinkHorizontally(spring(dampingRatio = 1f, stiffness = 500f))) {
+            Row { Spacer(Modifier.width(4.dp)); RoundIcon(Icons.Rounded.GraphicEq, "Nebula Live", Color.White, onLive) }
+        }
     }
 }
 
@@ -341,8 +374,24 @@ private fun CompactRow(engine: PillEngine, s: VoiceState.Session, band: Dp, onEx
 
 @Composable
 private fun RoundIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    // Press: the button sinks a little and a soft light circle appears behind it (as Gemini's + does).
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    val k by animateFloatAsState(if (down) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 700f), label = "press")
+    Box(Modifier.size(44.dp).graphicsLayer { scaleX = 1f - 0.08f * k; scaleY = 1f - 0.08f * k }.clip(CircleShape)
+        .background(Color.White.copy(alpha = 0.16f * k)).clickable(src, null, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(28.dp))
+    }
+}
+
+/** A tile in the + sheet (Gemini's Screen / Photos / Camera tiles). */
+@Composable
+private fun Tile(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.height(84.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF34343A)).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = Color.White, fontSize = 14.sp, maxLines = 1)
     }
 }
 

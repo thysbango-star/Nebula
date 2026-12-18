@@ -21,6 +21,8 @@ enum class Category { FAST, REASONING, CODING, VISION }
 enum class Provider(val label: String, val base: String) {
     GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
     OPENAI("OpenAI", "https://api.openai.com/v1"),
+    /** Text only: understanding and documents when OpenAI can't answer. Never a voice. */
+    GROQ("Groq", "https://api.groq.com/openai/v1"),
 }
 
 data class ModelEntry(
@@ -39,13 +41,14 @@ object Registry {
         ModelEntry(Provider.GEMINI, "gemini-3.8-flash", setOf(Category.FAST, Category.VISION), vision = true),
         ModelEntry(Provider.GEMINI, "gemini-4-argon", setOf(Category.REASONING, Category.CODING), vision = true),
         ModelEntry(Provider.OPENAI, "gpt-6.3-astra", setOf(Category.REASONING, Category.CODING), vision = true, price = "$8 / $40"),
+        ModelEntry(Provider.GROQ, "openai/gpt-oss-120b", setOf(Category.FAST, Category.REASONING, Category.CODING), context = 131_072, price = "$0.15 / $0.60"),
     )
 
     /** Preferred order per category. The first one with a key wins; the rest are fallbacks. */
     private val order = mapOf(
-        Category.FAST to listOf("gemini-3.8-flash", "gpt-6.3-astra"),
-        Category.REASONING to listOf("gemini-4-argon", "gpt-6.3-astra"),
-        Category.CODING to listOf("gemini-4-argon", "gpt-6.3-astra"),
+        Category.FAST to listOf("gemini-3.8-flash", "gpt-6.3-astra", "openai/gpt-oss-120b"),
+        Category.REASONING to listOf("gemini-4-argon", "gpt-6.3-astra", "openai/gpt-oss-120b"),
+        Category.CODING to listOf("gemini-4-argon", "gpt-6.3-astra", "openai/gpt-oss-120b"),
         Category.VISION to listOf("gemini-3.8-flash", "gpt-6.3-astra"),
     )
 
@@ -58,7 +61,7 @@ object Registry {
     fun bench(p: Provider, minutes: Int) { benched[p] = System.currentTimeMillis() + minutes * 60_000L }
 
     fun keyFor(p: Provider, prefs: NebulaPrefs) = when (p) {
-        Provider.GEMINI -> prefs.geminiKey; Provider.OPENAI -> prefs.openaiKey
+        Provider.GEMINI -> prefs.geminiKey; Provider.OPENAI -> prefs.openaiKey; Provider.GROQ -> prefs.groqKey
     }
 }
 

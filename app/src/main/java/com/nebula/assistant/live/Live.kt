@@ -460,7 +460,8 @@ ${Coin.VOICE}""".trim()
             } else if (pause != null) "Ask the user directly by voice: ${pause.question}"
             else out.content
         } catch (e: Exception) { "Tool error: ${e.message}" }
-        add("nebula", "· ${name.replace('_', ' ')}: " + if (result.length > 80) result.take(80) + "…" else result)
+        // Background reads (the phone's context) are for Nebula only; never show their raw text on screen.
+        if (name != "phone_context") add("nebula", "· ${name.replace('_', ' ')}: " + if (result.length > 80) result.take(80) + "…" else result)
         val resp = JSONObject().put("functionResponses", JSONArray().put(JSONObject().put("id", id).put("name", name).put("response", JSONObject().put("result", result.take(4000)))))
         ws?.send(JSONObject().put("toolResponse", resp).toString())
         // the answer is on its way; keep the sound until its audio arrives (thinking(false) on first audio)

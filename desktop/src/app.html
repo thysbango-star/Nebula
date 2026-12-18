@@ -631,6 +631,11 @@ function renderSettings() {
     <input class="field" id="nName" placeholder="Your name, as you write it" value="${esc(d.userName || '')}" spellcheck="false">
     <div id="nCoach"></div></div>
 
+  <div class="group"><h3>Backup brain <small style="color:${d.hasGroq ? 'var(--ok)' : 'var(--dim)'}">${d.hasGroq ? 'Groq ready' : 'Optional'}</small></h3>
+    <p class="sub">Groq steps in for understanding and writing documents if Gemini can't answer. It's never used for Nebula's voice. Key from console.groq.com; it stays on this PC.</p>
+    <input class="field" type="password" id="sGroq" placeholder="${d.hasGroq ? 'Key saved · paste to replace' : 'Groq key'}" spellcheck="false">
+    <div class="row"><button class="pill press" id="sGroqSave">Save key</button></div></div>
+
   <div class="group"><h3>Voice <small style="color:${d.voiceProblem && d.voiceEngine !== 'system' ? 'var(--warn)' : 'var(--ok)'}">${d.voiceEngine === 'system' ? 'Windows' : d.voiceProblem ? 'Using Windows voice' : 'Natural'}</small></h3>
     <p class="sub">How Nebula sounds when it talks back.</p>
     <div class="chiprow">${[['eleven', 'ElevenLabs'], ['gemini', 'Gemini'], ['system', 'Windows voice']].map(([v, l]) => `<button class="chip press ${(d.voiceEngine || 'eleven') === v ? 'on' : ''}" data-engine="${v}">${l}</button>`).join('')}</div>
@@ -710,6 +715,7 @@ function renderSettings() {
   on('sSens', 'onchange', (e) => setS({ sensitivity: +e.target.value }));
   on('sSpeak', 'onchange', (e) => setS({ speak: e.target.checked }));
   B.querySelectorAll('[data-engine]').forEach((b) => (b.onclick = () => setS({ voiceEngine: b.dataset.engine }).then(renderSettings)));
+  on('sGroqSave', 'onclick', async () => { const v = $('sGroq').value.trim(); if (v) { await setS({ groqKey: v }); renderSettings(); } });
   on('sElevenSave', 'onclick', async () => { const v = $('sEleven').value.trim(); if (v) { await setS({ elevenKey: v }); renderSettings(); } });
   on('sElevenFast', 'onchange', (e) => setS({ elevenFast: e.target.checked }));
   on('sElevenVoices', 'onclick', async () => {

@@ -157,8 +157,9 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
             combine(com.nebula.assistant.live.Live.phase, com.nebula.assistant.live.Live.minimized) { ph, m -> m && ph != com.nebula.assistant.live.Live.Phase.OFF && ph != com.nebula.assistant.live.Live.Phase.ERROR }
                 .collect { show -> liveView?.visibility = if (show) View.VISIBLE else View.GONE }
         }
-        // "Hey Nebula": Gemini-style island at the bottom of the screen (touchable, sized to itself).
-        val lp3 = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        // "Hey Nebula": Gemini-style island at the bottom of the screen. Full width, so the pill's own opening animation
+        // (narrow → full width) is what you see, rather than the window catching up with it.
+        val lp3 = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(com.nebula.assistant.voice.ISLAND_BOTTOM_DP - com.nebula.assistant.voice.ISLAND_GLOW_DP); title = "Nebula island"
         }

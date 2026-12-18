@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -39,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -53,23 +56,42 @@ import kotlin.math.sin
 val LiveColors = listOf(Color(0xFF1D5CE0), Color(0xFF9CC6F6), Color(0xFFFAF7F2), Color(0xFFDE975E), Color(0xFFF0631A))
 
 /**
- * The voice light at the heart of the Live bar: a capsule of Nebula's gradient that brightens and swells with the
- * voice (yours while you talk, Nebula's while it speaks), and rests as a soft glow.
+ * The voice light at the heart of the Live bar, shaped like Gemini's: a tall dark glass capsule with Nebula's
+ * liquid light filling it from the bottom. The surface rolls as a soft wave, rises and brightens with the voice
+ * (yours while you talk, Nebula's while it speaks), with a cream gloss along the crest; the edges are feathered.
  */
 @Composable
 fun VoiceBlob(level: Float, mic: Float, modifier: Modifier = Modifier) {
     val t = rememberInfiniteTransition(label = "blob")
-    val k by t.animateFloat(0f, 6.2832f, infiniteRepeatable(tween(5200, easing = LinearEasing)), label = "k")
-    val lv by animateFloatAsState(maxOf(level, mic * 0.8f).coerceIn(0f, 1f), spring(dampingRatio = 0.65f, stiffness = 420f), label = "lv")
-    Canvas(modifier.clip(CircleShape).background(Color(0xFF0B0B10))) {
+    val k by t.animateFloat(0f, 6.2832f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "k")
+    val lv by animateFloatAsState(maxOf(level, mic * 0.8f).coerceIn(0f, 1f), spring(dampingRatio = 0.6f, stiffness = 260f), label = "lv")
+    val path = remember { androidx.compose.ui.graphics.Path() }
+    Canvas(modifier.clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF24262E), Color(0xFF14161C), Color(0xFF0C0D12))))) {
         val w = size.width; val h = size.height
-        val glow = 0.55f + lv * 0.45f
-        LiveColors.forEachIndexed { i, c ->
-            val x = w * (0.12f + i * 0.19f) + sin(k + i * 1.3f) * w * 0.06f
-            val r = h * (0.9f + lv * 0.9f + 0.12f * sin(k * 2 + i))
-            val o = Offset(x, h * (0.95f - lv * 0.35f))
-            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = glow), c.copy(alpha = glow * 0.35f), Color.Transparent), o, r), r, o)
+        val liquid = Brush.horizontalGradient(LiveColors.map { it })
+        // feathered layers: wide and faint first, then the body
+        for (layer in 0 until 4) {
+            val lift = (3 - layer) * h * 0.06f
+            val crest = h * (0.62f - 0.26f * lv) - lift
+            path.reset(); path.moveTo(0f, h)
+            var x = 0f
+            while (x <= w + 4f) {
+                val u = x / w
+                val y = crest + sin(u * 6.2832f * 0.9f + k + layer * 0.4f) * h * (0.06f + 0.06f * lv) +
+                    sin(u * 6.2832f * 1.7f - k * 1.6f) * h * 0.035f
+                path.lineTo(x, y); x += w / 48f
+            }
+            path.lineTo(w, h); path.close()
+            drawPath(path, liquid, alpha = if (layer == 3) 0.92f else 0.16f + 0.05f * layer)
         }
+        // gloss: light along the crest and a cream core where the wave is highest
+        val crest = h * (0.62f - 0.26f * lv)
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, ((crest - h * 0.08f) / h).coerceIn(0f, 1f) to Color.Transparent,
+            (crest / h + 0.04f).coerceIn(0f, 1f) to Color(0xFFFAF7F2).copy(alpha = 0.32f + 0.25f * lv), 1f to Color.Transparent))
+        drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.18f + 0.2f * lv), Color.Transparent),
+            Offset(w * (0.5f + 0.18f * sin(k)), crest + h * 0.1f), w * 0.4f))
+        // top reflection on the glass
+        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.07f), 0.18f to Color.Transparent))
     }
 }
 
@@ -88,7 +110,10 @@ fun ApprovalCard(modifier: Modifier = Modifier) {
     }
 }
 
-/** Floating Live bar over other apps (Gemini-style): what was just said, then share/stop, the voice light, mute, end. */
+/**
+ * Floating Live bar over other apps, laid out like Gemini's: separate floating round buttons around a tall liquid
+ * capsule (+ open Nebula · share screen · the voice light · mute · end), with what was just said in a card above.
+ */
 @Composable
 fun LiveMiniBar(onOpen: () -> Unit, onShare: () -> Unit) {
     val lines by Live.lines.collectAsState()
@@ -98,31 +123,46 @@ fun LiveMiniBar(onOpen: () -> Unit, onShare: () -> Unit) {
     val source by Live.source.collectAsState()
     val last = lines.lastOrNull()?.text?.takeLast(160)
     val none = remember { MutableInteractionSource() }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // Arrives like the call-up pill: rises a little, widens and fades in on a spring, each time it's shown.
+    val shownNow by Live.minimized.collectAsState()
+    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(shownNow) {
+        if (shownNow) { appear.snapTo(0f); kotlinx.coroutines.delay(40); appear.animateTo(1f, spring(dampingRatio = 0.76f, stiffness = 360f)) }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).graphicsLayer {
+            val a = appear.value
+            alpha = (a * 2f).coerceAtMost(1f); translationY = (1f - a) * 24.dp.toPx()
+            scaleX = 0.9f + 0.1f * a; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+        }, horizontalAlignment = Alignment.CenterHorizontally) {
         ApprovalCard(Modifier.padding(bottom = 8.dp))
-        if (!last.isNullOrBlank()) {
-            Text(last, color = Color.White, fontSize = 14.sp, lineHeight = 19.sp, fontStyle = if (lines.last().who.startsWith("you")) FontStyle.Italic else FontStyle.Normal,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xF0141418)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp))
-            Spacer(Modifier.height(8.dp))
+        androidx.compose.animation.AnimatedVisibility(!last.isNullOrBlank(),
+            enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f), expandFrom = Alignment.Bottom),
+            exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.shrinkVertically(tween(200), shrinkTowards = Alignment.Bottom)) {
+            Text(last.orEmpty(), color = Color.White, fontSize = 15.sp, lineHeight = 21.sp,
+                fontStyle = if (lines.lastOrNull()?.who?.startsWith("you") == true) FontStyle.Italic else FontStyle.Normal,
+                modifier = Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xF2141418))
+                    .animateContentSize(spring(dampingRatio = 0.9f, stiffness = 500f)).padding(horizontal = 18.dp, vertical = 14.dp))
         }
-        Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color(0xF0141418)).border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape).padding(6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MiniBtn(if (source == Live.Source.SCREEN) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare, "Screen", source == Live.Source.SCREEN) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MiniBtn(Icons.Rounded.Add, "Open Nebula", false, onOpen)
+            MiniBtn(if (source == Live.Source.SCREEN) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare, "Share screen", source == Live.Source.SCREEN) {
                 if (source == Live.Source.SCREEN) Live.setSource(Live.Source.NONE) else onShare()
             }
-            VoiceBlob(level, if (muted) 0f else mic, Modifier.weight(1f).height(44.dp).clickable(none, null, onClick = onOpen))
-            MiniBtn(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, "Mute", muted) { Live.setMuted(!muted) }
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFFE5484D)).clickable { Live.stop() }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Close, "End Live", tint = Color.White, modifier = Modifier.size(22.dp))
-            }
+            VoiceBlob(level, if (muted) 0f else mic, Modifier.weight(1f).height(68.dp).clickable(none, null, onClick = onOpen))
+            MiniBtn(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (muted) "Unmute" else "Mute", muted) { Live.setMuted(!muted) }
+            MiniBtn(Icons.Rounded.Close, "End Live", false) { Live.stop() }
         }
     }
 }
 
+/** Gemini's floating round button: near-black glass with a faint indigo rim; white when switched on. */
 @Composable
 private fun MiniBtn(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(CircleShape).background(if (on) Color.White else Color.White.copy(alpha = 0.1f)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = if (on) Color.Black else Color.White, modifier = Modifier.size(22.dp))
+    val bg by androidx.compose.animation.animateColorAsState(if (on) Color.White else Color(0xFF08080E), tween(200), label = "bg")
+    val fg by androidx.compose.animation.animateColorAsState(if (on) Color.Black else Color.White, tween(200), label = "fg")
+    Box(Modifier.size(52.dp).clip(CircleShape).background(bg)
+        .background(Brush.radialGradient(listOf(Color.Transparent, Color(0xFF2E2B4A).copy(alpha = if (on) 0f else 0.9f)), radius = 90f))
+        .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = fg, modifier = Modifier.size(26.dp))
     }
 }

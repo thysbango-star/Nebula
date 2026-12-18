@@ -31,10 +31,11 @@ class AiClient(private val prefs: NebulaPrefs) {
 
     private data class Target(val name: String, val base: String, val key: String, val model: String, val visionModel: String)
 
-    /** Gemini first, then OpenAI: whichever keys are set. */
+    /** Gemini first, then OpenAI, then Groq (text only): whichever keys are set. */
     private fun targets(): List<Target> = listOfNotNull(
         NebulaPrefs.cleanKey(prefs.geminiKey).takeIf { it.isNotEmpty() }?.let { Target("Gemini", GEMINI, it, GEMINI_MODEL, GEMINI_MODEL) },
         NebulaPrefs.cleanKey(prefs.openaiKey).takeIf { it.isNotEmpty() }?.let { Target("OpenAI", OPENAI, it, OPENAI_MODEL, OPENAI_MODEL) },
+        NebulaPrefs.cleanKey(prefs.groqKey).takeIf { it.isNotEmpty() }?.let { Target("Groq", GROQ, it, GROQ_MODEL, GROQ_MODEL) },
     )
 
     suspend fun chat(messages: JSONArray, tools: JSONArray?, effort: String = "medium"): Reply = withContext(Dispatchers.IO) {
@@ -180,5 +181,8 @@ class AiClient(private val prefs: NebulaPrefs) {
         const val OPENAI = "https://api.openai.com/v1"
         const val GEMINI_MODEL = "gemini-3.8-flash"
         const val OPENAI_MODEL = "gpt-6.3-astra"
+        const val GROQ = "https://api.groq.com/openai/v1"
+        /** Groq's production model (verified on console.groq.com/docs/models, Dec 2026). Text only. */
+        const val GROQ_MODEL = "openai/gpt-oss-120b"
     }
 }

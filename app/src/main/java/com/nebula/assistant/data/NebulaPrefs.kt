@@ -25,10 +25,9 @@ class NebulaPrefs(context: Context) {
         set(v) = sp.edit().putFloat(KEY_VIBRANCE, v.coerceIn(0f, 1f)).apply()
 
     init {
-        // Groq is gone (Nebula runs on Gemini, with OpenAI where it fits): forget any Groq keys this phone still holds.
-        if (sp.contains(KEY_GROQ) || sp.contains("groq_keys_extra")) sp.edit()
-            .remove(KEY_GROQ).remove("groq_keys_extra").remove("groq_key_active").remove(KEY_NO_SEARCH).remove(KEY_MODEL)
-            .remove("groq_voice").remove("groq_voice_model").apply()
+        // Groq is back as a text-only backup (never a voice): clear only its old voice settings.
+        if (sp.contains("groq_voice") || sp.contains("groq_voice_model")) sp.edit().remove("groq_voice").remove("groq_voice_model")
+            .remove(KEY_NO_SEARCH).remove(KEY_MODEL).apply()
     }
 
     // ---------------------------------------------------------------- Nebula 3.6 · Rovian Intelligence 26.4
@@ -38,6 +37,10 @@ class NebulaPrefs(context: Context) {
     var openaiKey: String
         get() = sp.getString("openai_key", "").orEmpty()
         set(v) = sp.edit().putString("openai_key", cleanKey(v)).apply()
+    /** Groq: backup brain for understanding and documents if OpenAI fails. Never used for Nebula's voice. */
+    var groqKey: String
+        get() = sp.getString(KEY_GROQ, "").orEmpty()
+        set(v) = sp.edit().putString(KEY_GROQ, cleanKey(v)).apply()
     /** auto · fast · reasoning */
     var intelMode: String
         get() = sp.getString("intel_mode", "auto").orEmpty().ifBlank { "auto" }

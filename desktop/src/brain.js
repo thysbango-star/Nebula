@@ -7,6 +7,9 @@ const { shell } = require('electron');
 const { spawn } = require('child_process');
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
+// Groq: text-only backup (production model on console.groq.com/docs/models, Dec 2026).
+const GROQ_BASE = 'https://api.groq.com/openai/v1';
+const GROQ_MODEL = 'openai/gpt-oss-120b';
 const NATIVE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const DEFAULT_MODEL = 'gemini-3.8-flash';
 const TTS_MODEL = 'gemini-3.8-flash-tts';
@@ -22,10 +25,11 @@ class SpokenError extends Error {
 
 class Brain {
   /** @param {{get:Function,set:Function}} config  @param {Function} getKey */
-  constructor(config, getKey, getElevenKey = () => '') {
+  constructor(config, getKey, getElevenKey = () => '', getGroqKey = () => '') {
     this.config = config;
     this.getKey = getKey;
     this.getElevenKey = getElevenKey;
+    this.getGroqKey = getGroqKey;
     this.history = [];
   }
 
@@ -50,6 +54,16 @@ class Brain {
           const s = 3;
           onWait('One moment…'); waits++;
           await new Promise((r) => setTimeout(r, s * 1000)); continue;
+        }
+        // Groq steps in for text (understanding, documents) when Gemini can't answer. Never for Nebula's voice.
+        const groq = this.getGroqKey();
+        if (groq) {
+          try {
+            const gb = { ...body, model: GROQ_MODEL }; delete gb.response_format;
+            const json = await this.fetchJson(GROQ_BASE + '/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${groq}`, 'Content-Type': 'application/json' }, body: JSON.stringify(gb) });
+            const m = json?.choices?.[0]?.message;
+            if (m) return { content: m.content || '', tool_calls: m.tool_calls || [], sources: [] };
+          } catch { /* fall through to the original problem */ }
         }
         throw toSpoken(e);
       }

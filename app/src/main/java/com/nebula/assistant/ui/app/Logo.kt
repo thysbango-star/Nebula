@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,52 +56,84 @@ fun NebulaLogoMark(size: Dp, modifier: Modifier = Modifier, tint: Color = Color.
 }
 
 /**
- * The boot animation: on black, light traces the outline of the mark (soft glow, brand colours), then the mark
- * fills in white with a small settle, a warm bloom breathes behind it, and it all fades into the app. ~2.6 s.
- * With "Remove animations" on, the mark simply fades in and out.
+ * The boot animation, modelled on the reference (studied frame by frame):
+ *  1. Light finds the edges (0–1.7 s): on black, short glints of light catch the mark's edges and slide along them,
+ *     more edges catching as it goes, with a second, offset outline turning behind — the mark as a 3D form in the
+ *     dark — until the whole outline is lit.
+ *  2. A breath of dark (1.7–1.95 s): the outline fades almost away.
+ *  3. The ribbon (1.95–3.0 s): the solid mark sweeps in from the top-left round to the bottom-right in the brand
+ *     colours, its leading edge falling off into shadow, the not-yet-filled parts showing as a dim outline.
+ *  4. It holds, then fades into the app (~3.5 s). Tap to skip. "Remove animations": a simple fade.
  */
 @Composable
 fun LogoBoot(onDone: () -> Unit) {
     val reduced = rememberReducedMotion()
-    val trace = remember { Animatable(0f) }
-    val fill = remember { Animatable(0f) }
-    val turn = remember { Animatable(-14f) }
-    val out = remember { Animatable(1f) }
+    val clock = remember { Animatable(0f) }
+    val total = 3500f
+    var done by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val finish = { if (!done) { done = true; onDone() } }
     LaunchedEffect(Unit) {
-        if (reduced) { fill.snapTo(1f); trace.snapTo(1f); turn.snapTo(0f); kotlinx.coroutines.delay(700); out.animateTo(0f, tween(300)); onDone(); return@LaunchedEffect }
-        trace.animateTo(1f, tween(1300, easing = RovianEase))
-        launch { turn.animateTo(0f, tween(700, easing = RovianEase)) }
-        fill.animateTo(1f, tween(600, easing = RovianEase))
-        kotlinx.coroutines.delay(450)
-        out.animateTo(0f, tween(380, easing = RovianEase))
-        onDone()
+        if (reduced) { clock.snapTo(2600f); kotlinx.coroutines.delay(600); finish(); return@LaunchedEffect }
+        clock.animateTo(total, tween(total.toInt(), easing = androidx.compose.animation.core.LinearEasing))
+        finish()
     }
     val measure = remember { PathMeasure() }
     val seg = remember { Path() }
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+    val lens = remember { NebulaLogo.paths.map { p -> PathMeasure().also { it.setPath(p, true) }.length } }
+    Box(Modifier.fillMaxSize().background(Color.Black).pressable(finish), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(156.dp)) {
-            val a = out.value
+            val t = clock.value
             val s = size.minDimension / 100f
-            // warm bloom behind the mark as it fills
-            val glow = fill.value * a
-            if (glow > 0.01f) {
-                drawCircle(Brush.radialGradient(listOf(NebulaLogo.Coral.copy(alpha = 0.35f * glow), NebulaLogo.Violet.copy(alpha = 0.18f * glow), Color.Transparent),
-                    center = center, radius = size.minDimension * 1.1f), radius = size.minDimension * 1.1f)
-            }
-            rotate(turn.value) {
-                scale(s, s, pivot = Offset.Zero) {
-                    // traced outline: three glow passes, drawn up to how far the light has travelled
-                    val t = trace.value
-                    val strokeA = (1f - fill.value * 0.85f) * a
-                    if (t > 0f && strokeA > 0.01f) NebulaLogo.paths.forEach { p ->
+            fun ease(x: Float) = 1f - (1f - x.coerceIn(0f, 1f)).let { it * it * it }
+            val a1 = ease(t / 1700f)                                   // edges found
+            val dark = when { t < 1700f -> 1f; t < 1950f -> 1f - (t - 1700f) / 250f * 0.8f; else -> 0.2f }
+            val sweep = ease((t - 1950f) / 1050f)                      // ribbon progress
+            val out = if (t < 3150f) 1f else (1f - (t - 3150f) / 350f).coerceIn(0f, 1f)
+            val glintCol = listOf(NebulaLogo.Coral, NebulaLogo.Amber, NebulaLogo.Violet)
+
+            scale(s, s, pivot = Offset.Zero) {
+                // ---- 1. glints along the edges, and the turning echo behind
+                val edgeA = (if (t < 1950f) dark else (0.25f * (1f - sweep))) * out
+                if (edgeA > 0.01f) {
+                    val turn = t / 1000f * 1.9f
+                    val echo = Offset(kotlin.math.cos(turn) * 3.2f, kotlin.math.sin(turn) * 2.2f)
+                    NebulaLogo.paths.forEachIndexed { pi, p ->
                         measure.setPath(p, true)
-                        val len = measure.length
-                        seg.reset(); measure.getSegment(0f, len * t, seg, true)
-                        drawPath(seg, NebulaLogo.Violet, alpha = 0.22f * strokeA, style = Stroke(7f, cap = StrokeCap.Round))
-                        drawPath(seg, NebulaLogo.Coral, alpha = 0.45f * strokeA, style = Stroke(3.2f, cap = StrokeCap.Round))
-                        drawPath(seg, NebulaLogo.Cream, alpha = 0.95f * strokeA, style = Stroke(1.1f, cap = StrokeCap.Round))
+                        val len = lens[pi]
+                        val glints = 4
+                        for (g in 0 until glints) {
+                            // each glint starts at its own moment and place, slides along, and grows towards the full edge
+                            val start = (g * 0.17f + pi * 0.11f) % 0.6f
+                            val life = ((a1 - start) / (1f - start)).coerceIn(0f, 1f)
+                            if (life <= 0f) continue
+                            val from = len * ((g / glints.toFloat() + pi * 0.23f + t / 9000f) % 1f)
+                            val l = len * (0.06f + 0.94f * life) / glints * 1.15f
+                            val col = glintCol[(g + pi) % 3]
+                            for ((dx, dy, k) in listOf(Triple(echo.x, echo.y, 0.45f), Triple(0f, 0f, 1f))) {
+                                translate(dx, dy) {
+                                    var a = from; var b = from + l
+                                    val pieces = if (b > len) listOf(a to len, 0f to (b - len)) else listOf(a to b)
+                                    pieces.forEach { (x0, x1) ->
+                                        seg.reset(); measure.getSegment(x0, x1, seg, true)
+                                        drawPath(seg, col, alpha = 0.18f * edgeA * k, style = Stroke(5f, cap = StrokeCap.Round))
+                                        drawPath(seg, col, alpha = 0.5f * edgeA * k, style = Stroke(1.8f, cap = StrokeCap.Round))
+                                        drawPath(seg, NebulaLogo.Cream, alpha = 0.85f * edgeA * k * life, style = Stroke(0.6f, cap = StrokeCap.Round))
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (fill.value > 0f) NebulaLogo.paths.forEach { drawPath(it, Color.White, alpha = fill.value * a) }
+                }
+                // ---- 3. the ribbon: the solid mark revealed from top-left to bottom-right with a soft, shadowed front
+                if (sweep > 0f) {
+                    val front = -40f + sweep * 230f          // along the diagonal, in the 100-unit box
+                    val reveal = Brush.linearGradient(0f to Color.White, ((front - 26f) / 190f).coerceIn(0f, 1f) to Color.White,
+                        (front / 190f).coerceIn(0f, 1f) to Color.Transparent, 1f to Color.Transparent, start = Offset(-45f, -45f), end = Offset(145f, 145f))
+                    // an offscreen layer just for the mark, so the reveal mask only cuts the mark
+                    drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(-50f, -50f, 150f, 150f), androidx.compose.ui.graphics.Paint())
+                    NebulaLogo.paths.forEach { drawPath(it, NebulaLogo.brand, alpha = out) }
+                    drawRect(reveal, topLeft = Offset(-50f, -50f), size = androidx.compose.ui.geometry.Size(200f, 200f), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    drawContext.canvas.restore()
                 }
             }
         }

@@ -67,6 +67,7 @@ const DEFAULTS = {
   geminiKeyEnc: '',
   voiceEngine: 'eleven', // 'eleven' (ElevenLabs, the default) | 'gemini' (Gemini's natural voice) | 'system' (Windows voice)
   elevenKeyEnc: '',
+  groqKeyEnc: '',
   elevenVoice: '21m00Tcm4TdlvDq8ikWAM',
   elevenVoiceName: 'Rachel',
   elevenFast: false,
@@ -127,6 +128,8 @@ function encrypt(key) {
 }
 function getKey() { const k = decrypt(configData.geminiKeyEnc); return k.length >= 20 ? k : ''; }
 function getElevenKey() { const k = decrypt(configData.elevenKeyEnc); return k.length >= 20 ? k : ''; }
+/** Groq: text-only backup brain (understanding, documents) if Gemini can't answer. Never a voice. */
+function getGroqKey() { const k = decrypt(configData.groqKeyEnc); return k.length >= 20 ? k : ''; }
 function setKey(raw) {
   const key = cleanKey(raw);
   configData.geminiKeyEnc = key ? encrypt(key) : '';
@@ -399,7 +402,7 @@ function onAudio(samples) {
 
 // ------------------------------------------------------------------ the conversation
 
-const brain = new Brain(config, getKey, getElevenKey);
+const brain = new Brain(config, getKey, getElevenKey, getGroqKey);
 let store = null; let agent = null; let workspace = null; let wsWin = null;
 let voiceConv = null; // the chat that voice requests go into (kept for 10 minutes)
 
@@ -1175,7 +1178,7 @@ function broadcastSettings() {
 }
 function settingsPayload() {
   return {
-    ...configData, geminiKeyEnc: undefined, elevenKeyEnc: undefined, hasEleven: !!getElevenKey(), hasKey: !!getKey(), activeHotkey: registeredHotkey,
+    ...configData, geminiKeyEnc: undefined, elevenKeyEnc: undefined, groqKeyEnc: undefined, hasGroq: !!getGroqKey(), hasEleven: !!getElevenKey(), hasKey: !!getKey(), activeHotkey: registeredHotkey,
     wakeStatus: !configData.wakeEnabled ? 'off' : wake ? 'listening' : (wakeError || 'starting'),
     voiceProblem, gaming: r3.gaming, game: r3.exe, helperProblem: helper.failed,
     dark: configData.theme === 'dark' || (configData.theme !== 'light' && nativeTheme.shouldUseDarkColors), platform: process.platform,
@@ -1326,7 +1329,8 @@ function wireIpc() {
     for (const [k, v] of Object.entries(patch || {})) {
       if (k === 'geminiKey') setKey(v);
       else if (k === 'elevenKey') { const e = cleanKey(v); configData.elevenKeyEnc = e ? encrypt(e) : ''; }
-      else if (k in DEFAULTS && k !== 'geminiKeyEnc' && k !== 'elevenKeyEnc') configData[k] = v;
+      else if (k === 'groqKey') { const e = cleanKey(v); configData.groqKeyEnc = e ? encrypt(e) : ''; }
+      else if (k in DEFAULTS && k !== 'geminiKeyEnc' && k !== 'elevenKeyEnc' && k !== 'groqKeyEnc') configData[k] = v;
     }
     saveConfig();
     if (before.sensitivity !== configData.sensitivity || before.wakeEnabled !== configData.wakeEnabled) { initWake(); updateEar(); }
