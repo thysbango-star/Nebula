@@ -53,9 +53,9 @@ class AiClient(private val prefs: NebulaPrefs) {
                     return@withContext Reply(msg, emptyList())
                 } catch (e: ApiError) {
                     last = e
-                    if (e.code == 429 && waits < 2) {
-                        val wait = (e.retryAfterSec ?: 4.0).coerceIn(1.0, 20.0)
-                        onWait?.invoke("${t.name} is busy, waiting ${wait.toInt()}s…")
+                    if (e.code == 429 && waits < 1 && !Regex("quota|billing|credit").containsMatchIn(e.msg.lowercase())) {
+                        val wait = (e.retryAfterSec ?: 3.0).coerceIn(1.0, 5.0)
+                        onWait?.invoke("One moment…")
                         delay((wait * 1000).toLong()); waits++; continue
                     }
                     break   // try the next provider
@@ -167,9 +167,10 @@ class AiClient(private val prefs: NebulaPrefs) {
             e.code == 401 || e.code == 400 && ("api key" in t || "api_key" in t) -> Spoken("My $p key isn't working. Check it in Settings.", d)
             e.code == 403 -> Spoken("My $p key doesn't have access to that.", d)
             e.code == 413 || "too large" in t || "too long" in t -> Spoken("That was too much in one go. Try a shorter request.", d)
-            e.code == 429 -> Spoken("$p is rate-limiting me right now. Try again in a minute.", d)
+            e.code == 429 && Regex("quota|billing|credit").containsMatchIn(t) -> Spoken("My AI account needs attention before I can answer. Tap Check connections in Settings.", d)
+            e.code == 429 -> Spoken("Sorry, I couldn't get through just now. Give it another go in a moment.", d)
             e.code == 404 -> Spoken("That AI model isn't available to this $p key.", d)
-            e.code >= 500 -> Spoken("$p is having trouble right now. Try again shortly.", d)
+            e.code >= 500 -> Spoken("Sorry, I couldn't get through just now. Give it another go in a moment.", d)
             else -> Spoken("The AI returned an error (${e.code}).", d)
         }
     }

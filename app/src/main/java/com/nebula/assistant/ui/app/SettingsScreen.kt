@@ -102,6 +102,7 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
         }
 
         IntelligenceGroup(prefs)
+        ConnectionsCheck(prefs)
 
         Group("Hey Nebula") {
             Toggle("Listen for the wake word", "Fully offline. Nothing leaves your phone until Nebula wakes.", wake) { wake = it; a.setWake(it) }
@@ -217,6 +218,71 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
 
 // ---------------------------------------------------------------------- voice
 
+
+/**
+ * Settings › Check connections: tries each service Nebula uses, for real, and says plainly what works and why not.
+ * (Thinking with Gemini, Gemini's voice, ElevenLabs' voice, OpenAI.)
+ */
+@Composable
+private fun ConnectionsCheck(prefs: NebulaPrefs) {
+    val p = Pal
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var lines by remember { mutableStateOf<List<Pair<Boolean?, String>>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    Group("Check connections", if (busy) "Checking…" else "", p.dim) {
+        Text("Tests each service Nebula uses, right now, and tells you what's working.", style = MaterialTheme.typography.bodySmall, color = p.dim)
+        lines.forEach { (ok, t) ->
+            Text("${when (ok) { true -> "✓"; false -> "✗"; null -> "–" }}  $t", style = MaterialTheme.typography.bodySmall,
+                color = when (ok) { true -> p.ok; false -> p.warn; null -> p.dim }, modifier = Modifier.padding(top = 6.dp))
+        }
+        Row(Modifier.padding(top = 10.dp)) {
+            Btn(if (busy) "Checking…" else "Check connections", primary = true) {
+                if (!busy) scope.launch {
+                    busy = true; lines = emptyList()
+                    com.nebula.assistant.rovian.Registry.benched.clear()
+                    val out = mutableListOf<Pair<Boolean?, String>>()
+                    fun add(ok: Boolean?, t: String) { out += ok to t; lines = out.toList() }
+                    if (prefs.geminiKey.isBlank()) add(false, "Thinking (Gemini): no key yet. Paste it at the top of Settings.")
+                    else {
+                        val r = com.nebula.assistant.agent.AiClient(prefs).test("")
+                        add(r.startsWith("Connected"), if (r.startsWith("Connected")) "Thinking (Gemini): working." else "Thinking (Gemini): $r")
+                        val v = com.nebula.assistant.voice.Speaker(ctx).probe("gemini")
+                        add(v == null, if (v == null) "Gemini voice: working." else "Gemini voice: $v")
+                    }
+                    if (prefs.elevenKey.isBlank()) add(null, "ElevenLabs voice: no key yet. Add it under Voice.")
+                    else { val v = com.nebula.assistant.voice.Speaker(ctx).probe("eleven"); add(v == null, if (v == null) "ElevenLabs voice: working." else "ElevenLabs voice: $v") }
+                    if (prefs.openaiKey.isBlank()) add(null, "OpenAI (optional): not added.")
+                    else { val o = openAiCheck(prefs.openaiKey); add(o == null, if (o == null) "OpenAI: working." else "OpenAI: $o") }
+                    busy = false
+                }
+            }
+        }
+    }
+}
+
+/** A tiny real request to OpenAI. null = it answers; otherwise the plain reason (no credit, bad key…). */
+private suspend fun openAiCheck(key: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    runCatching {
+        val c = (java.net.URL("https://api.openai.com/v1/chat/completions").openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true; connectTimeout = 8000; readTimeout = 20000
+            setRequestProperty("Authorization", "Bearer ${key.trim()}"); setRequestProperty("Content-Type", "application/json")
+        }
+        val body = org.json.JSONObject().put("model", com.nebula.assistant.agent.AiClient.OPENAI_MODEL)
+            .put("messages", org.json.JSONArray().put(org.json.JSONObject().put("role", "user").put("content", "Say hi.")))
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = c.responseCode
+        val err = if (code in 200..299) "" else c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        c.disconnect()
+        when {
+            code in 200..299 -> null
+            code == 401 -> "the key isn't valid."
+            "insufficient_quota" in err || "billing" in err -> "this account has no credit, so Nebula won't use it until it's topped up."
+            code == 429 -> "rate-limited right now."
+            else -> "error $code."
+        }
+    }.getOrElse { "couldn't reach it." }
+}
 
 /** The voices on the user's own ElevenLabs account, by name (real list from their key). */
 @Composable

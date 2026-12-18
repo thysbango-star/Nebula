@@ -50,7 +50,12 @@ object Registry {
     )
 
     fun candidates(cat: Category, prefs: NebulaPrefs): List<ModelEntry> =
-        order.getValue(cat).mapNotNull { id -> models.firstOrNull { it.id == id } }.filter { keyFor(it.provider, prefs).isNotBlank() }
+        order.getValue(cat).mapNotNull { id -> models.firstOrNull { it.id == id } }
+            .filter { keyFor(it.provider, prefs).isNotBlank() && (benched[it.provider] ?: 0L) < System.currentTimeMillis() }
+
+    /** Providers set aside for a while because their account can't answer (no credit, key refused). */
+    val benched = java.util.concurrent.ConcurrentHashMap<Provider, Long>()
+    fun bench(p: Provider, minutes: Int) { benched[p] = System.currentTimeMillis() + minutes * 60_000L }
 
     fun keyFor(p: Provider, prefs: NebulaPrefs) = when (p) {
         Provider.GEMINI -> prefs.geminiKey; Provider.OPENAI -> prefs.openaiKey
@@ -86,10 +91,11 @@ object Stream {
      */
     suspend fun chat(m: ModelEntry, key: String, messages: JSONArray, tools: JSONArray?, onText: (String) -> Unit): Out = withContext(Dispatchers.IO) {
         val body = JSONObject().put("model", m.id).put("messages", messages).put("stream", true)
-        if (m.id.startsWith("openai/gpt-oss")) body.put("reasoning_effort", "medium")
+        // Gemini Flash answers fast with light thinking; that's what keeps voice replies quick.
+        if (m.id == "gemini-3.8-flash") body.put("reasoning_effort", "low")
         if (tools != null && tools.length() > 0 && m.tools) body.put("tools", tools).put("tool_choice", "auto")
         val c = (URL("${m.provider.base}/chat/completions").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; doOutput = true; connectTimeout = 15_000; readTimeout = 90_000
+            requestMethod = "POST"; doOutput = true; connectTimeout = 12_000; readTimeout = 35_000
             setRequestProperty("Authorization", "Bearer $key"); setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "text/event-stream")
         }
@@ -98,7 +104,10 @@ object Stream {
             if (c.responseCode !in 200..299) {
                 val err = c.errorStream?.bufferedReader()?.readText().orEmpty()
                 val msg = runCatching { JSONObject(err).getJSONObject("error").optString("message") }.getOrNull() ?: err.take(200)
-                throw Failed(c.responseCode, msg.ifBlank { "HTTP ${c.responseCode}" })
+                // No credit / billing problems come back as 429 too: that isn't "busy", so say what it is.
+                val noCredit = Regex("insufficient_quota|quota|billing|credit", RegexOption.IGNORE_CASE).containsMatchIn(err)
+                    && !Regex("per minute|rate limit|RPM|TPM", RegexOption.IGNORE_CASE).containsMatchIn(err)
+                throw Failed(if (noCredit) 402 else c.responseCode, msg.ifBlank { "HTTP ${c.responseCode}" })
             }
             val text = StringBuilder()
             val calls = sortedMapOf<Int, JSONObject>()
@@ -150,10 +159,15 @@ object Stream {
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Failed) {
                     last = e
-                    // Busy free tier and nowhere else to go: wait it out a few times rather than fail.
-                    if (e.code == 429 && i == list.lastIndex && waits < 3) { waits++; kotlinx.coroutines.delay(6_000L * waits); continue }
+                    // An account that can't answer (no credit, key refused) is set aside for a while instead of retried.
+                    if (e.code == 402) Registry.bench(m.provider, 60)
+                    if (e.code == 401 || e.code == 403) Registry.bench(m.provider, 10)
+                    // Briefly busy and nowhere else to go: one short wait, never minutes.
+                    if (e.code == 429 && i == list.lastIndex && waits < 1) { waits++; kotlinx.coroutines.delay(3_000L); continue }
                     break
                 }
+                catch (e: java.net.SocketTimeoutException) { last = Failed(408, "No answer in time"); break }
+                catch (e: java.io.IOException) { last = Failed(503, e.message ?: "Connection problem"); break }
                 catch (e: Exception) { last = e; break }
             }
         }

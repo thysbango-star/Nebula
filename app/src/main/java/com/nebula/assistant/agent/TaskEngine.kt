@@ -101,7 +101,13 @@ class TaskEngine private constructor(private val context: Context) {
         }
         jobs[conversationId]?.cancel()
         jobs[conversationId] = scope.launch {
-            val r = awake { try { handle(conversationId, text) } catch (e: Exception) { fail(conversationId, null, e) } }
+            // A hard limit, so Nebula never thinks for minutes: a minute for voice, a few for chat tasks.
+            val limit = if (conversationId in spoken) 60_000L else 240_000L
+            val r = awake {
+                try { kotlinx.coroutines.withTimeout(limit) { handle(conversationId, text) } }
+                catch (e: kotlinx.coroutines.TimeoutCancellationException) { fail(conversationId, null, com.nebula.assistant.rovian.Stream.Failed(408, "turn limit")) }
+                catch (e: Exception) { fail(conversationId, null, e) }
+            }
             done.complete(r)
         }
         return done
@@ -198,7 +204,9 @@ class TaskEngine private constructor(private val context: Context) {
             compact(run.messages)
             val lastUser = Store.conversation(run.conversationId)?.messages?.lastOrNull { it.role == "user" }
             val hasImage = run.turns == 1 && lastUser?.fileIds?.any { Store.file(it)?.mime?.startsWith("image/") == true } == true
-            val cat = com.nebula.assistant.rovian.Router.route(lastUser?.text.orEmpty(), hasImage, prefs)
+            // Spoken turns always use the fast model: a voice reply should start in seconds.
+            val cat = if (run.conversationId in spoken && !hasImage) com.nebula.assistant.rovian.Category.FAST
+                else com.nebula.assistant.rovian.Router.route(lastUser?.text.orEmpty(), hasImage, prefs)
             val out = com.nebula.assistant.rovian.Stream.routed(cat, prefs, run.messages, ToolDefs.all,
                 onModel = { m -> com.nebula.assistant.rovian.Coin.setModel("${m.provider.label} · ${com.nebula.assistant.rovian.Router.describe(cat)}") },
                 onText = { t ->
@@ -378,7 +386,9 @@ class TaskEngine private constructor(private val context: Context) {
         setActivity(conversationId, null)
         com.nebula.assistant.rovian.Coin.draft(conversationId, null)
         com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.WAITING)
-        val spoken = (e as? AiClient.Spoken)?.spoken ?: (e as? com.nebula.assistant.rovian.Stream.Failed)?.let { friendly(it) } ?: "Something went wrong: ${e.message}"
+        val spoken = (e as? AiClient.Spoken)?.spoken ?: (e as? com.nebula.assistant.rovian.Stream.Failed)?.let { friendly(it) }
+            ?: if (e is java.net.SocketTimeoutException || e is java.io.IOException) "Sorry, I couldn't get through just now. Give it another go in a moment."
+            else "Sorry, that one didn't work. Give it another go?"
         val tid = taskId ?: Store.tasks.value.firstOrNull { it.conversationId == conversationId && it.status == TaskStatus.IN_PROGRESS }?.id
         tid?.let { Store.updateTask(it) { t -> t.copy(status = TaskStatus.FAILED, summary = spoken, input = null) } }
         Store.addMessage(conversationId, ChatMessage(role = "error", text = spoken, taskId = tid))
@@ -386,10 +396,12 @@ class TaskEngine private constructor(private val context: Context) {
         return Result(spoken, tid, if (tid != null) TaskStatus.FAILED else null, false)
     }
 
+    /** What the user hears when thinking fails: plain, calm, and never "provider X is busy". */
     private fun friendly(e: com.nebula.assistant.rovian.Stream.Failed) = when (e.code) {
-        401, 403 -> "That AI key didn't work (${e.message?.take(120)}). Check your keys in Settings › Rovian Intelligence."
-        429 -> "The AI is busy right now (rate limit). Try again in a minute, or add another provider's key in Settings."
-        else -> "The AI couldn't answer: ${e.message?.take(160)}"
+        401, 403 -> "My Gemini key isn't working. Check it in Settings, and tap Check connections there to see why."
+        402 -> "My AI account needs attention before I can answer. Tap Check connections in Settings."
+        408 -> "Sorry, that took too long, so I stopped. Want to try again?"
+        else -> "Sorry, I couldn't get through just now. Give it another go in a moment."
     }
 
     private fun setActivity(conversationId: String, text: String?) {

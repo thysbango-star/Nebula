@@ -51,7 +51,7 @@ object Hearing {
         val code = c.responseCode
         val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
         c.disconnect()
-        if (code !in 200..299) throw IllegalStateException(when (code) { 400, 401, 403 -> "My Gemini key isn't working."; 429 -> "Gemini is busy, try again in a moment."; else -> "I couldn't understand that ($code)." })
+        if (code !in 200..299) throw IllegalStateException(when (code) { 400, 401, 403 -> "My Gemini key isn't working. Check it in Settings."; else -> "Sorry, I didn't catch that. Say it again?" })
         val parts = runCatching { JSONObject(text).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts") }.getOrNull()
             ?: return ""
         return (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text").orEmpty() }.trim().trim('"')
@@ -74,7 +74,7 @@ object Hearing {
         val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
         c.disconnect()
         if (code in 200..299) return JSONObject(text).optString("text").trim()
-        throw IllegalStateException(if (code == 401) "My OpenAI key isn't working." else if (code == 429) "OpenAI is busy, try again in a moment." else "I couldn't understand that ($code).")
+        throw IllegalStateException(if (code == 401) "My OpenAI key isn't working." else "Sorry, I didn't catch that. Say it again?")
     }
 }
 
@@ -188,6 +188,13 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     }
 
     /** Gemini speech: 24 kHz 16-bit PCM back, wrapped as WAV for the player. */
+    /** Tries one voice with a short line, for Settings › Check connections. null = it works, otherwise why not. */
+    suspend fun probe(engine: String): String? = withContext(Dispatchers.IO) {
+        lastProblem = null
+        val audio = when (engine) { "eleven" -> elevenChunk("Hi, I'm Nebula."); "gemini" -> geminiChunk("Hi, I'm Nebula."); else -> null }
+        if (audio != null && audio.first.size > 2000) null else lastProblem ?: "No audio came back."
+    }
+
     private fun geminiChunk(text: String): Pair<ByteArray, String>? {
         val key = prefs.geminiKey.trim().ifEmpty { return null }
         val prompt = "Say this warmly, calmly and naturally, like a friendly person talking, not reading: $text"
@@ -232,7 +239,8 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
             val err = c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty(); c.disconnect()
             lastProblem = when {
                 code == 401 -> "The voice service rejected the key."
-                code == 429 -> "Voice service limit reached for now; using the phone voice."
+                code == 429 && Regex("quota|billing|credit", RegexOption.IGNORE_CASE).containsMatchIn(err) -> "this key's voice allowance is used up (${errMsg(err).take(120)})."
+                code == 429 -> "the voice service is rate-limiting this key right now."
                 else -> "Voice service error $code. ${errMsg(err)}".trim()
             }
             null
