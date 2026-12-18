@@ -13,9 +13,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -137,8 +134,11 @@ class PresenceFilm {
     }
 
     private fun snap(name: String) {
-        val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+        val v = (rule.activity.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0)
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(android.graphics.Canvas(bmp))
         File(out, "still-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
     }
 
     private fun conversation(full: Boolean) {
@@ -231,9 +231,12 @@ class PresenceFilm {
     private var raw: java.io.OutputStream? = null
 
     private fun capture() {
-        val img = rule.onRoot().captureToImage().asAndroidBitmap()
-        val w = img.width and 1.inv(); val h = img.height and 1.inv()
-        val bmp = if (img.width == w && img.height == h) img else Bitmap.createBitmap(img, 0, 0, w, h)
+        val v = (rule.activity.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0)
+        val w = v.width and 1.inv(); val h = v.height and 1.inv()
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        try { v.draw(android.graphics.Canvas(bmp)) } catch (e: Throwable) {
+            println("FILM DRAW FAILED in scene $scene at frame $frame"); e.printStackTrace(System.out); throw e
+        }
         val tool = System.getProperty("nebula.ffmpeg").orEmpty()
         if (raw == null && tool.isNotEmpty() && File(tool).canExecute()) {
             ffmpeg = ProcessBuilder(tool, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${w}x$h", "-r", "$fps", "-i", "-",
