@@ -118,6 +118,16 @@ object Interrupt {
         }
     }
 
+    /** COIN backchannel: "mm-hmm", "right", "okay" while Nebula talks means "go on", not "stop". */
+    fun isBackchannel(text: String): Boolean {
+        val t = text.lowercase().replace(Regex("[^a-z' ]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (t.isEmpty() || t.split(' ').size > 3) return false
+        return t in BACKCHANNEL || t.split(' ').all { it in BACKCHANNEL_WORDS }
+    }
+    private val BACKCHANNEL = setOf("mm hmm", "mhm", "mm", "uh huh", "yeah", "yep", "yes", "right", "okay", "ok", "sure", "got it", "i see",
+        "cool", "nice", "ah", "oh", "hmm", "true", "go on", "and", "mm hm", "uh-huh", "ah okay", "oh okay", "oh right", "okay okay")
+    private val BACKCHANNEL_WORDS = setOf("mm", "mhm", "hmm", "uh", "huh", "yeah", "yep", "yes", "right", "okay", "ok", "sure", "ah", "oh", "cool", "nice")
+
     /** What kind of interruption this is. Short phrases only — anything else is a new direction. */
     fun classify(text: String): Kind {
         val t = " " + text.lowercase().replace(Regex("[^a-z' ]"), " ").replace(Regex("\\s+"), " ").trim() + " "

@@ -67,6 +67,7 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
             // Voice Interrupt: what you said over Nebula, and what Nebula was saying when you cut in.
             var interrupted: Utterance? = null
             var cutOn = ""
+            var lastSpoken = ""
             while (again && coroutineContext.isActive && !stopRequested) {
                 again = false
                 val fromInterrupt = interrupted != null
@@ -86,7 +87,7 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                 Sounds.play(context, NebulaSound.LISTEN_END)
                 VoiceState.update { it.copy(phase = VoiceState.Phase.THINKING, level = 0f, followUp = false) }
                 Interrupt.state = if (fromInterrupt) Interrupt.State.PROCESSING_INTERRUPT else Interrupt.State.THINKING
-                val text = try { Hearing.transcribe(prefs, u.wav()) } catch (e: Exception) {
+                var text = try { Hearing.transcribe(prefs, u.wav()) } catch (e: Exception) {
                     if (fromInterrupt) { clarify(); again = true; followUp = true; asked = true; continue }
                     fail(e.message ?: "I couldn't hear that."); return
                 }
@@ -95,9 +96,33 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                     if (fromInterrupt) { clarify(); again = true; followUp = true; asked = true; continue }
                     fail("I didn't catch that."); return
                 }
+                // COIN endpointing: "Send an email to… uh" isn't finished. Keep listening and join the two halves.
+                if (!fromInterrupt && com.nebula.assistant.rovian.Coin.unfinished(text)) {
+                    VoiceState.update { it.copy(phase = VoiceState.Phase.LISTENING, transcript = text.trim() + "…", level = 0f) }
+                    val more = record(4)
+                    if (more != null && !more.empty) {
+                        VoiceState.update { it.copy(phase = VoiceState.Phase.THINKING, level = 0f) }
+                        val rest = runCatching { Hearing.transcribe(prefs, more.wav()) }.getOrDefault("")
+                        if (rest.isNotBlank()) text = text.trim() + " " + rest.trim()
+                    }
+                    VoiceState.update { it.copy(phase = VoiceState.Phase.THINKING, level = 0f) }
+                }
                 val heard = Names.fixHeard(prefs, text)
                 VoiceState.update { it.copy(transcript = heard) }
                 var input = heard
+                // COIN backchannel: "mm-hmm" / "right" while Nebula talks means carry on, so pick up where it was.
+                if (fromInterrupt && Interrupt.isBackchannel(heard) && lastSpoken.isNotBlank()) {
+                    val at = lastSpoken.indexOf(cutOn)
+                    val rest = if (at >= 0 && cutOn.isNotBlank()) lastSpoken.substring(at) else ""
+                    if (rest.isNotBlank()) {
+                        Interrupt.state = Interrupt.State.RESUMING
+                        VoiceState.update { it.copy(phase = VoiceState.Phase.SPEAKING, level = 0f) }
+                        lastSpoken = rest
+                        val cut = speakOrInterrupt(rest)
+                        if (cut != null) { interrupted = cut; cutOn = speaker.saying; again = true; followUp = true; asked = false; continue }
+                        again = prefs.followUps; followUp = true; continue
+                    }
+                }
                 if (fromInterrupt) {
                     val kind = Interrupt.classify(heard)
                     if (kind == Interrupt.Kind.STOP) {
@@ -121,7 +146,8 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                 val reply = brain.respond(input)
                 VoiceState.update { it.copy(phase = VoiceState.Phase.SPEAKING, reply = reply.text, sources = reply.sources, taskId = reply.taskId) }
                 if (prefs.speakReplies) {
-                    val cut = speakOrInterrupt(Names.forSpeech(prefs, reply.text))
+                    lastSpoken = Names.forSpeech(prefs, reply.text)
+                    val cut = speakOrInterrupt(lastSpoken)
                     if (cut != null) { interrupted = cut; cutOn = speaker.saying; again = true; followUp = true; asked = false; continue }
                 }
                 // Conversation mode: keep listening for a follow-up instead of needing a button.

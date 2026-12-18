@@ -112,6 +112,8 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
     var hasKey by rememberSaveable { mutableStateOf(prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank()) }
     var liveMode by rememberSaveable { mutableStateOf("voice") }
     var mode by remember { mutableStateOf(prefs.intelMode) }
+    var notebookId by rememberSaveable { mutableStateOf<String?>(null) }
+    val jobs by com.nebula.assistant.agent.Jobs.jobs.collectAsState()
     LaunchedEffect(startTab, startTask) { if (startTask != null) { taskId = startTask; overlay = "task" } else if (startTab == 1) overlay = "tasks" else if (startTab == 2) overlay = "files" }
     LaunchedEffect(startConv) { if (startConv != null) { convId = startConv; overlay = "" } }
 
@@ -138,18 +140,22 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
         return
     }
 
-    BackHandler(enabled = overlay.isNotEmpty()) { overlay = if (overlay == "task" && taskId != null) "" else "" }
+    BackHandler(enabled = overlay.isNotEmpty()) { if (overlay == "notebooks" && notebookId != null) notebookId = null else overlay = "" }
 
     val conv = conversations.firstOrNull { it.id == convId }
     val inThread = !conv?.messages.isNullOrEmpty() || (convId != null && (activity[convId] != null || drafts[convId] != null))
     val dim by androidx.compose.animation.core.animateFloatAsState(if (inThread) 0.5f else 0f, tween(700), label = "dim")
     OnAurora { Backdrop(Modifier.fillMaxSize(), aurora = true, dim = dim) {
+        // While Nebula thinks or answers, light blooms down from the top (warm while it creates an image).
+        val creating = jobs.any { it.kind == "image" && it.status == com.nebula.assistant.agent.Jobs.Status.RUNNING && it.conversationId == convId }
+        ThinkingBloom(active = (convId != null && activity[convId] != null) || creating, warm = creating)
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val livePhase by com.nebula.assistant.live.Live.phase.collectAsState()
             val liveOn = livePhase == com.nebula.assistant.live.Live.Phase.LIVE || livePhase == com.nebula.assistant.live.Live.Phase.RECONNECTING
             Header(prefs.userName, mode, inThread, liveOn, onLive = { overlay = "live" }, onMode = { mode = it; prefs.intelMode = it }, onMenu = { overlay = "drawer" }, onNew = { convId = null },
                 badge = tasks.count { it.status == TaskStatus.REQUIRES_INPUT })
             SupportBanners()
+            ActivityBar(convId, host.openFile)
             Box(Modifier.weight(1f)) {
                 ChatScreen(conv?.messages.orEmpty(), taskMap, fileMap,
                     ChatLive(convId?.let { activity[it] }, convId?.let { drafts[it] }, model, coin),
@@ -159,9 +165,23 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
         }
 
         Sheet(overlay == "drawer", fromLeft = true) {
-            Drawer(conversations.filter { it.messages.isNotEmpty() }, convId, tasks.count { it.status == TaskStatus.REQUIRES_INPUT },
+            SideDrawer(prefs.userName, conversations.filter { it.messages.isNotEmpty() }, convId, tasks, files,
                 onPick = { convId = it; overlay = "" }, onDelete = { Store.deleteConversation(it); if (convId == it) convId = null },
-                onNew = { convId = null; overlay = "" }, onGo = { overlay = it }, onClose = { overlay = "" })
+                onNew = { convId = null; overlay = "" }, onGo = { overlay = it },
+                onNewNotebook = { notebookId = com.nebula.assistant.data.Notebooks.create("New notebook").id; overlay = "notebooks" }, onClose = { overlay = "" })
+        }
+        Sheet(overlay == "library") {
+            Page("Library", { overlay = "" }) {
+                FilesScreen(files.filter { !it.isImage() && !it.isVideo() }, host.openFile, host.shareFile, { Store.deleteFile(it.id) }) { overlay = ""; chatActions.send(it, emptyList()) }
+            }
+        }
+        Sheet(overlay == "images") { Page("Images", { overlay = "" }) { ImagesScreen(files, host.openFile) { overlay = "create" } } }
+        Sheet(overlay == "videos") { Page("Videos", { overlay = "" }) { VideosScreen(files, host.openFile) } }
+        Sheet(overlay == "schedule") { Page("Schedule", { overlay = "" }) { ScheduleScreen(tasks) { overlay = "settings" } } }
+        Sheet(overlay == "notebooks") {
+            Page(if (notebookId != null) "Notebook" else "Notebooks", { if (notebookId != null) notebookId = null else overlay = "" }) {
+                NotebooksScreen(notebookId) { notebookId = it }
+            }
         }
         Sheet(overlay == "tasks") {
             Page("Tasks", { overlay = "" }) {

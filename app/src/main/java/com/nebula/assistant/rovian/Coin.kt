@@ -33,6 +33,16 @@ object Coin {
 
     /** The user is closing the conversation, not asking anything. */
     fun isGoodbye(text: String) = bye.matches(text.trim())
+
+    /** COIN endpointing: the sentence stops on a connector or a filler ("to", "and", "uh"), so you're mid-thought. */
+    fun unfinished(text: String): Boolean {
+        val t = text.lowercase().replace(Regex("[^a-z' ]"), " ").trim().replace(Regex("\\s+"), " ")
+        if (t.isEmpty() || text.trim().endsWith("?")) return false
+        val last = t.substringAfterLast(' ')
+        return last in TRAILING || (text.trim().endsWith("...") || text.trim().endsWith("…"))
+    }
+    private val TRAILING = setOf("to", "and", "or", "but", "so", "the", "a", "an", "for", "with", "uh", "um", "erm", "er", "of", "about",
+        "my", "your", "that", "then", "because", "like", "into", "on", "at", "from", "if", "when")
     fun isThanks(text: String) = thanks.matches(text.trim())
 
     /** A short, human closing for a goodbye or a thank-you (never "let me know if you need anything"). */

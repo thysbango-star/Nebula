@@ -43,7 +43,7 @@ object ToolDefs {
 
     /** Tools that change something (or read the screen): using one turns the request into a tracked task. */
     val ACTION = setOf("plan", "read_screen", "collect_list", "look", "play_music", "tap", "type_text", "scroll", "navigate", "open_app", "open_url", "send_sms",
-        "send_whatsapp", "call", "set_timer", "set_alarm", "flashlight", "create_document", "update_document", "ask_user", "autoclicker", "create_image")
+        "send_whatsapp", "call", "set_timer", "set_alarm", "flashlight", "create_document", "update_document", "ask_user", "autoclicker")
 
     val all: JSONArray = JSONArray().apply {
         put(fn("plan", "Show the user your step-by-step plan for a multi-step task. Call first for tasks with 2+ steps.",
@@ -82,6 +82,14 @@ object ToolDefs {
             JSONObject().put("action", s("start|stop|set_points|speed")).put("interval_ms", i("Milliseconds between taps, 30-5000 (optional)")), listOf("action")))
         put(fn("create_document", "Create a real file (docx, xlsx, pptx, pdf, csv, txt, md, html) from a spec. ${DocJson.SCHEMA_HINT}",
             JSONObject().put("spec", obj("The document spec")), listOf("spec")))
+        put(fn("start_document", "Make a whole document in the BACKGROUND (COX Tier 2): returns at once, the user keeps talking, and the finished file " +
+            "appears in the chat when ready. Prefer this for any new document while talking by voice, or for long documents. Put every detail the " +
+            "document needs (facts from the conversation, names, numbers, structure, tone) into the brief, because the writer only sees the brief.",
+            JSONObject().put("title", s("Short title")).put("type", s("docx, pdf, pptx, xlsx, csv, md or txt (default docx)"))
+                .put("brief", s("Everything the document must contain and how it should be laid out")), listOf("title", "brief")))
+        put(fn("notebook", "Write into one of the user's Nebula Notebooks (kept in the app, shown in the sidebar). Adds the text to the notebook " +
+            "with this title, creating it if it doesn't exist. Use for 'put this in my notebook', 'start a notebook for…', or a quick note when no notes app is installed.",
+            JSONObject().put("title", s("Notebook title, e.g. 'Trip to Lisbon'")).put("text", s("What to add (plain text, can be several lines)")), listOf("title", "text")))
         put(fn("get_document", "Get the full spec of a file Nebula made, before editing it.", JSONObject().put("file_id", s("File id")), listOf("file_id")))
         put(fn("update_document", "Replace a file's content with an edited spec (same schema as create_document).",
             JSONObject().put("file_id", s("File id")).put("spec", obj("Complete edited spec")), listOf("file_id", "spec")))
@@ -121,6 +129,8 @@ class ToolExecutor(private val context: Context, private val prefs: NebulaPrefs,
 
     /** Called with progress text during long tools (e.g. reading a playlist). */
     var progress: ((String) -> Unit)? = null
+    /** The conversation the current tools run for: background jobs leave their results there. */
+    var conversationId: String? = null
 
     /** Adds what the screen looks like now, so the AI doesn't need a separate read_screen after every action. */
     private suspend fun withScreen(json: String): String {
@@ -140,10 +150,47 @@ class ToolExecutor(private val context: Context, private val prefs: NebulaPrefs,
 
     private suspend fun exec(name: String, a: JSONObject, callId: String, taskId: String?): ToolOutcome { return when (name) {
         "create_image" -> {
+            // COX Tier 2: the image is made in the background; the conversation carries on.
             val src = if (a.optBoolean("edit_last")) com.nebula.assistant.rovian.Create.lastImage() else null
-            val c = com.nebula.assistant.rovian.Create.image(context, prefs, a.optString("prompt"), src, taskId)
-            ToolOutcome(result(true, true, "Image created and shown to the user: ${c.file.fileName} (model ${c.model}). ${c.note}".trim()),
-                step(if (src != null) "Edited the image" else "Created an image", true, true, c.model), fileIds = listOf(c.file.id))
+            val prompt = a.optString("prompt")
+            val job = Jobs.start(context, "image", prompt, conversationId) { stage ->
+                stage.set(if (src != null) "Editing your image" else "Creating your image", -1f)
+                val c = com.nebula.assistant.rovian.Create.image(context, prefs, prompt, src, taskId)
+                Jobs.Outcome(c.file.id, if (src != null) "Here's the edited image." else "Here's your image.")
+            }
+            ToolOutcome(result(true, true, "Started ${if (src != null) "editing" else "creating"} the image in the background (job ${job.id.take(8)}). " +
+                "It appears in the chat by itself in about 10 to 20 seconds. Tell the user it's on its way in a few words and carry on; don't wait for it."),
+                step(if (src != null) "Editing the image" else "Creating the image", true, false, "In the background"))
+        }
+        "notebook" -> {
+            com.nebula.assistant.data.Notebooks.init(context)
+            val nb = com.nebula.assistant.data.Notebooks.append(a.optString("title").ifBlank { "Notes" }, a.optString("text"))
+            ToolOutcome(result(true, true, "Added to the notebook “${nb.title}”. It's in the sidebar under Notebooks."), step("Added to ${nb.title}", true, true, "Notebook"))
+        }
+        "start_document" -> {
+            val title = a.optString("title").ifBlank { "Document" }
+            val type = DocType.parse(a.optString("type").ifBlank { "docx" }) ?: DocType.DOCX
+            val brief = a.optString("brief")
+            val job = Jobs.start(context, "document", title, conversationId) { stage ->
+                stage.set("Gathering what to write", 0.15f)
+                val def = (0 until ToolDefs.all.length()).map { ToolDefs.all.getJSONObject(it) }
+                    .first { it.optJSONObject("function")?.optString("name") == "create_document" }
+                val msgs = org.json.JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", "You write complete, polished documents for Nebula. Call create_document exactly once " +
+                        "with the full spec (type ${type.ext}, title \"$title\"). Write real, finished content from the brief, never placeholders. ${DocJson.SCHEMA_HINT}"))
+                    .put(JSONObject().put("role", "user").put("content", brief))
+                stage.set("Writing the sections", 0.35f)
+                val reply = ai.chat(msgs, org.json.JSONArray().put(def), effort = "medium")
+                val call = reply.message.optJSONArray("tool_calls")?.optJSONObject(0)?.optJSONObject("function")
+                    ?: error("the writer didn't return a document")
+                stage.set("Formatting the ${type.label}", 0.8f)
+                val args = runCatching { JSONObject(call.optString("arguments")) }.getOrNull() ?: error("the document came back unreadable")
+                val specJ = args.optJSONObject("spec") ?: runCatching { JSONObject(args.optString("spec")) }.getOrNull() ?: error("no document content")
+                val r = docs.create(DocJson.parse(specJ, type, currencySymbol()), taskId)
+                Jobs.Outcome(r.file?.id, if (r.ok) "Your ${type.label}, “$title”, is ready." else "I couldn't make “$title”: ${r.message}")
+            }
+            ToolOutcome(result(true, true, "Started writing “$title” in the background (job ${job.id.take(8)}). It appears in the chat when it's ready. " +
+                "Tell the user it's on its way in a few words and keep the conversation going."), step("Writing $title", true, false, "In the background"))
         }
         "remember" -> {
             if (!prefs.memoryOn) ToolOutcome(result(false, false, "Memory is off. Tell the user they can switch it on in Settings › Memory."))

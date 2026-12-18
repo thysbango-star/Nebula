@@ -197,6 +197,7 @@ class TaskEngine private constructor(private val context: Context) {
     private suspend fun loop(run: Run): Result {
         ai.onWait = { msg -> setActivity(run.conversationId, msg) }
         tools.progress = { msg -> setActivity(run.conversationId, msg) }
+        tools.conversationId = run.conversationId
         while (run.turns < MAX_TURNS) {
             run.turns++
             setActivity(run.conversationId, if (run.turns == 1) "Thinking…" else "Working on it…")
@@ -441,6 +442,8 @@ class TaskEngine private constructor(private val context: Context) {
         "send_whatsapp" -> "Sending on WhatsApp…"
         "call" -> "Calling…"
         "create_document" -> "Creating your file…"
+        "start_document" -> "Starting your document…"
+        "notebook" -> "Writing in your notebook…"
         "update_document" -> "Updating your file…"
         "get_document" -> "Opening your file…"
         "plan" -> "Planning…"
@@ -523,13 +526,15 @@ How to work:
 - Calendar Intelligence is ${if (com.nebula.assistant.intel.CalendarIntel.connected(context)) "CONNECTED: use the calendar tool for anything about their schedule, free time or next event, and answer naturally from its results only" else "not connected: if they ask about their schedule, say they can connect it in Settings › Rovian Intelligence (never guess)"}.
 - Reminders ("remind me at 5 to…", "remind me before my next appointment"): use the remind tool. If no time is given, ask_user for one.
 - Messaging: use find_contact unless a number is given. If several numbers/people match, ask_user to pick. Use send_sms by default, send_whatsapp if they mention WhatsApp. Approval is handled for you — never ask "should I send?" yourself.
-- Files: write substantial, well-structured, professional content and call create_document ONCE with the full spec. To edit, call get_document then update_document with the complete edited spec. "Turn this conversation into a PDF" = summarise the chat into a pdf.
+- Files: for a NEW document use start_document (background; include everything in the brief). create_document is for quick small files only; write substantial, well-structured, professional content and call it ONCE with the full spec. To edit, call get_document then update_document with the complete edited spec. "Turn this conversation into a PDF" = summarise the chat into a pdf.
 - Missing essential details (who, which, when)? ask_user with short tappable options. Don't ask about things you can reasonably decide.
 - Tool results say "verified". Never claim something happened unless a tool verified it. If unverified, check (read_screen) or say so.
 - Always end a task with finish_task(outcome, summary). Summaries are read aloud: 1-2 short plain sentences, no markdown, no URLs.
-- Images: create_image makes or edits pictures (Nebula Create). "Change it / make it brighter" after an image = create_image with edit_last=true.
+- Images: create_image makes or edits pictures (Nebula Create) in the background; the image appears in the chat by itself. "Change it / make it brighter" after an image = create_image with edit_last=true.
 - If the user attached a photo, it is included in their message: look at it and answer about it.
 ${memoryBlock()}
+${com.nebula.assistant.rovian.Cox.RULES.trim()}
+${runCatching { com.nebula.assistant.rovian.Cox.block(context) }.getOrDefault("")}
 ${com.nebula.assistant.rovian.Coin.STYLE}
 ${if (voice) com.nebula.assistant.rovian.Coin.VOICE else ""}
 """.trim()

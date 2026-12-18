@@ -41,6 +41,7 @@ class Utterance(private val maxSeconds: Int = 15, private val waitSeconds: Int =
     private var heard = false
     private var quiet = 0
     private var total = 0
+    private var voiced = 0
     private val noise = mutableListOf<Double>()
     private var floor = -1.0
     var done = false; private set
@@ -66,8 +67,12 @@ class Utterance(private val maxSeconds: Int = 15, private val waitSeconds: Int =
             return done
         }
         append(chunk, len)
+        if (r >= thr) voiced += len
         quiet = if (r < thr * 0.8) quiet + len else 0
-        if (quiet >= Audio.RATE * silenceMs / 1000 || n >= buf.size) done = true
+        // COIN dynamic endpointing: a short burst ("Send an email to… uh") is usually a mid-thought pause,
+        // so give it longer before deciding you've finished. Once you've said a full phrase, the normal gap ends it.
+        val need = if (voiced < Audio.RATE * 6 / 5) silenceMs + 500 else silenceMs
+        if (quiet >= Audio.RATE * need / 1000 || n >= buf.size) done = true
         return done
     }
 

@@ -35,6 +35,7 @@ class NebulaApp : Application() {
         com.nebula.assistant.mood.MoodPlay.init(this)
         Notifications.createChannels(this)
         Store.init(this)
+        com.nebula.assistant.data.Notebooks.init(this)
         Sounds.warmUp(this)
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(
             NotificationChannel(CHANNEL_TASKS, "Task results", NotificationManager.IMPORTANCE_DEFAULT).apply {
