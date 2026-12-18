@@ -218,6 +218,40 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
 // ---------------------------------------------------------------------- voice
 
 
+/** The voices on the user's own ElevenLabs account, by name (real list from their key). */
+@Composable
+private fun ElevenVoices(prefs: NebulaPrefs, onStatus: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var voices by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var chosen by remember { mutableStateOf(prefs.elevenVoice) }
+    var loading by remember { mutableStateOf(false) }
+    Text("Voice: ${prefs.elevenVoiceName}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+    if (voices.isEmpty()) Row(Modifier.padding(top = 8.dp)) {
+        Btn(if (loading) "Loading…" else "Load my voices") {
+            if (!loading) scope.launch {
+                loading = true
+                voices = runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val c = (java.net.URL("https://api.elevenlabs.io/v1/voices").openConnection() as java.net.HttpURLConnection).apply {
+                            setRequestProperty("xi-api-key", prefs.elevenKey.trim()); connectTimeout = 8000; readTimeout = 15000
+                        }
+                        val code = c.responseCode
+                        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        c.disconnect()
+                        if (code !in 200..299) error(if (code == 401) "ElevenLabs didn't accept the key." else "ElevenLabs error $code.")
+                        val arr = org.json.JSONObject(text).optJSONArray("voices") ?: org.json.JSONArray()
+                        (0 until arr.length()).map { arr.getJSONObject(it) }.map { it.optString("voice_id") to it.optString("name").substringBefore(" - ") }
+                            .filter { it.first.isNotBlank() }
+                    }
+                }.getOrElse { onStatus(it.message ?: "Couldn't load voices."); emptyList() }
+                loading = false
+            }
+        }
+    } else Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        voices.forEach { (id, name) -> Chip(name, chosen == id) { chosen = id; prefs.elevenVoice = id; prefs.elevenVoiceName = name; onStatus("$name it is. Tap Hear Nebula.") } }
+    }
+}
+
 @Composable
 private fun VoiceGroup(prefs: NebulaPrefs) {
     val p = Pal
@@ -225,6 +259,7 @@ private fun VoiceGroup(prefs: NebulaPrefs) {
     val scope = rememberCoroutineScope()
     var engine by remember { mutableStateOf(prefs.voiceEngine) }
     var voice by remember { mutableStateOf(prefs.liveVoice) }
+    var fast by remember { mutableStateOf(prefs.elevenFast) }
     var eleven by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf(false) }
@@ -241,11 +276,11 @@ private fun VoiceGroup(prefs: NebulaPrefs) {
         }
     }
 
-    Group("Voice", when (engine) { "gemini" -> "Natural"; "eleven" -> "ElevenLabs"; else -> "Phone" }, p.ok) {
+    Group("Voice", when (engine) { "gemini" -> "Gemini"; "eleven" -> "ElevenLabs"; else -> "Phone" }, p.ok) {
         Text("How Nebula sounds when it talks back.", style = MaterialTheme.typography.bodySmall, color = p.dim)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("gemini" to "Natural", "eleven" to "ElevenLabs", "system" to "Phone voice").forEach { (v, l) ->
+            listOf("eleven" to "ElevenLabs", "gemini" to "Gemini", "system" to "Phone voice").forEach { (v, l) ->
                 Chip(l, engine == v) { engine = v; prefs.voiceEngine = v; status = null }
             }
         }
@@ -259,14 +294,16 @@ private fun VoiceGroup(prefs: NebulaPrefs) {
                 }
             }
             "eleven" -> {
-                Text("Paste a free ElevenLabs API key (elevenlabs.io → Profile → API keys). Kept only on this phone.",
+                Text("Clean, sophisticated voices from ElevenLabs. Paste your API key (elevenlabs.io → Profile → API keys); it stays on this phone. Nebula still thinks and searches with Gemini.",
                     style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 10.dp))
                 Box(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
                     if (eleven.isEmpty()) Text(if (prefs.elevenKey.isNotBlank()) "Key saved · paste to replace" else "ElevenLabs key", color = p.faint, style = MaterialTheme.typography.bodyMedium)
                     BasicTextField(eleven, { eleven = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
                 }
-                if (eleven.isNotEmpty()) Row(Modifier.padding(top = 8.dp)) { Btn("Save key", primary = true) { prefs.elevenKey = eleven; eleven = ""; status = "Saved." } }
+                if (eleven.isNotEmpty()) Row(Modifier.padding(top = 8.dp)) { Btn("Save key", primary = true) { prefs.elevenKey = eleven; eleven = ""; status = "Saved. Load your voices below." } }
+                if (prefs.elevenKey.isNotBlank()) ElevenVoices(prefs) { status = it }
+                Toggle("Faster replies", "Uses ElevenLabs' quickest model. Off: their best-sounding model, a moment slower to start.", fast) { fast = it; prefs.elevenFast = it }
             }
             else -> Text("Uses the voice installed on your phone (Samsung or Google). Works offline.",
                 style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 10.dp))

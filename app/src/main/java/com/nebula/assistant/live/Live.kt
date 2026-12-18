@@ -93,6 +93,12 @@ object Live {
     fun answer(yes: Boolean) { approvalAnswer?.complete(yes) }
     private var tools: com.nebula.assistant.agent.ToolExecutor? = null
     private var endAfterTurn = false
+    /** Thinking: you've finished and Nebula hasn't started answering yet (or a tool is running). */
+    private var thinkJob: kotlinx.coroutines.Job? = null
+    private fun thinking(on: Boolean) {
+        thinkJob?.cancel(); thinkJob = null
+        app?.let { com.nebula.assistant.audio.ThinkingLoop.set(it, "live", on) }
+    }
 
     // Echo protection: while Nebula's voice is playing, the mic only counts as you when it's clearly louder than
     // the echo of Nebula itself (barge-in). Otherwise silence is sent, so Live never answers its own voice.
@@ -122,6 +128,7 @@ object Live {
         if (_phase.value == Phase.OFF) return
         _phase.value = Phase.OFF
         ready = false
+        thinking(false)
         ws?.close(1000, "bye"); ws = null
         micJob?.cancel(); micJob = null
         playing = false; audio.clear(); player?.interrupt(); player = null
@@ -225,6 +232,9 @@ ${Coin.VOICE}""".trim()
         val sc = m.optJSONObject("serverContent") ?: return
         sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotBlank() }?.let {
             heard.append(it); setLive("you", heard.toString().trim())
+            // When your words stop and no answer has started within a moment, Nebula is thinking.
+            thinking(false)
+            thinkJob = scope.launch { delay(1100); app?.let { com.nebula.assistant.audio.ThinkingLoop.set(it, "live", true) }; Coin.set(CoinState.THINKING) }
             val said = heard.toString().trim()
             // A spoken yes / no answers a waiting approval.
             if (_approval.value != null) {
@@ -243,6 +253,7 @@ ${Coin.VOICE}""".trim()
                 val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
                 if (inline.optString("mimeType").startsWith("audio/")) {
                     audio.offer(Base64.decode(inline.optString("data"), Base64.DEFAULT))
+                    thinking(false)
                     Coin.set(CoinState.RESPONDING)
                 }
             }
@@ -250,9 +261,11 @@ ${Coin.VOICE}""".trim()
         if (sc.optBoolean("interrupted")) {
             // You talked over Nebula: throw away everything still queued, right now.
             audio.clear(); runCatching { track?.pause(); track?.flush(); track?.play() }
+            thinking(false)
             Coin.set(CoinState.INTERRUPTED); closeTurn(); Coin.set(CoinState.LISTENING)
         }
         if (sc.optBoolean("turnComplete")) {
+            thinking(false)
             closeTurn()
             scope.launch {
                 while (audio.isNotEmpty()) delay(60)
@@ -421,6 +434,7 @@ ${Coin.VOICE}""".trim()
         val args = call.optJSONObject("args") ?: JSONObject()
         val ex = tools ?: return
         Coin.set(CoinState.TOOL_EXECUTION)
+        app?.let { com.nebula.assistant.audio.ThinkingLoop.set(it, "live", true) }
         val result: String = try {
             var out = ex.run(name, args, id, null)
             val pause = out.pause
@@ -429,9 +443,11 @@ ${Coin.VOICE}""".trim()
                 val wait = kotlinx.coroutines.CompletableDeferred<Boolean>()
                 approvalAnswer = wait
                 _approval.value = Approval(pause.question, pause.options.firstOrNull() ?: "Yes")
+                thinking(false)   // your move now, not Nebula's
                 val ok = kotlinx.coroutines.withTimeoutOrNull(45_000) { wait.await() } ?: false
                 _approval.value = null; approvalAnswer = null
                 if (ok) {
+                    app?.let { com.nebula.assistant.audio.ThinkingLoop.set(it, "live", true) }
                     val pa = pause.pendingAction
                     out = ex.run(pa.optString("tool", name), pa.optJSONObject("args") ?: args, id, null)
                     out.content
@@ -442,6 +458,7 @@ ${Coin.VOICE}""".trim()
         add("nebula", "· ${name.replace('_', ' ')}: " + if (result.length > 80) result.take(80) + "…" else result)
         val resp = JSONObject().put("functionResponses", JSONArray().put(JSONObject().put("id", id).put("name", name).put("response", JSONObject().put("result", result.take(4000)))))
         ws?.send(JSONObject().put("toolResponse", resp).toString())
+        // the answer is on its way; keep the sound until its audio arrives (thinking(false) on first audio)
     }
 
     /** What was said stays in the chat as text (the audio and frames are never stored). */

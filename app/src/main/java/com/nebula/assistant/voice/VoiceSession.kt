@@ -86,7 +86,6 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                 Sounds.play(context, NebulaSound.LISTEN_END)
                 VoiceState.update { it.copy(phase = VoiceState.Phase.THINKING, level = 0f, followUp = false) }
                 Interrupt.state = if (fromInterrupt) Interrupt.State.PROCESSING_INTERRUPT else Interrupt.State.THINKING
-                Sounds.play(context, NebulaSound.THINKING)
                 val text = try { Hearing.transcribe(prefs, u.wav()) } catch (e: Exception) {
                     if (fromInterrupt) { clarify(); again = true; followUp = true; asked = true; continue }
                     fail(e.message ?: "I couldn't hear that."); return

@@ -79,8 +79,9 @@ object Hearing {
 }
 
 /**
- * Nebula's voice. "gemini" = the natural Gemini voice (same as Live, with the Gemini key), "eleven" = ElevenLabs
- * (needs their key), "system" = the phone's voice. Falls back to the phone voice on any error.
+ * Nebula's voice. "eleven" = ElevenLabs (the default: clean, sophisticated voices; needs their key),
+ * "gemini" = the natural Gemini voice (same as Live), "system" = the phone's voice.
+ * ElevenLabs falls back to the Gemini voice, then the phone's voice, so Nebula never goes silent.
  */
 class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     private val prefs = NebulaPrefs(context)
@@ -109,9 +110,10 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     suspend fun speak(text: String, onLevel: (Float) -> Unit = {}) {
         stopped = false; saying = ""
         if (text.isBlank()) return
-        // Nebula's voice: the natural Gemini voice (same as Live). Old "Orpheus" settings now mean Gemini.
-        val engine = if (prefs.voiceEngine == "groq") "gemini" else prefs.voiceEngine
+        // Nebula's voice: ElevenLabs when its key is set (Gemini's voice otherwise, and as the backup).
+        val engine = prefs.voiceEngine.let { if (it == "eleven" && prefs.elevenKey.isBlank()) "gemini" else it }
         val ok = when (engine) {
+            "eleven" -> cloud(text, onLevel) { elevenChunk(it) } || (prefs.geminiKey.isNotBlank() && cloud(text, onLevel) { geminiChunk(it) })
             "gemini" -> cloud(text, onLevel) { geminiChunk(it) }
             "eleven" -> cloud(text, onLevel) { elevenChunk(it) }
             else -> false
@@ -120,7 +122,7 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     }
 
     private suspend fun cloud(text: String, onLevel: (Float) -> Unit, fetch: suspend (String) -> Pair<ByteArray, String>?): Boolean {
-        val chunks = chunk(text, if (prefs.voiceEngine == "eleven") 900 else 420)
+        val chunks = chunk(text, 420)
         // Fetch the next chunk while the current one plays, so there's no gap.
         var next: Pair<ByteArray, String>? = fetch(chunks.first()) ?: return false
         for (i in chunks.indices) {
@@ -210,9 +212,11 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
 
     private fun elevenChunk(text: String): Pair<ByteArray, String>? {
         val key = prefs.elevenKey.trim().ifEmpty { lastProblem = "Add your ElevenLabs key in Settings."; return null }
-        val body = JSONObject().put("text", text).put("model_id", "eleven_flash_v2_5")
-            .put("voice_settings", JSONObject().put("stability", 0.45).put("similarity_boost", 0.8))
-        return post("https://api.elevenlabs.io/v1/text-to-speech/${prefs.elevenVoice}?output_format=mp3_44100_128", mapOf("xi-api-key" to key), body)?.let { it to "mp3" }
+        val body = JSONObject().put("text", text).put("model_id", if (prefs.elevenFast) "eleven_flash_v2_5" else "eleven_multilingual_v2")
+            .put("voice_settings", JSONObject().put("stability", 0.5).put("similarity_boost", 0.8).put("style", 0.15).put("use_speaker_boost", true))
+        // Raw 24 kHz PCM, wrapped as WAV here: clean audio, and the island's light can follow it exactly.
+        return post("https://api.elevenlabs.io/v1/text-to-speech/${prefs.elevenVoice}?output_format=pcm_24000", mapOf("xi-api-key" to key), body)
+            ?.let { VoiceEnvelope.wav(it, 24000) to "wav" }
     }
 
     private fun post(url: String, headers: Map<String, String>, body: JSONObject): ByteArray? = try {
@@ -281,6 +285,15 @@ class VoiceEnvelope private constructor(private val levels: FloatArray, private 
     fun at(ms: Int): Float = if (levels.isEmpty()) 0f else levels[(ms / stepMs).coerceIn(0, levels.size - 1)]
 
     companion object {
+        /** Raw 16-bit mono PCM → a WAV file. */
+        fun wav(pcm: ByteArray, rate: Int): ByteArray {
+            val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            h.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVE".toByteArray()).put("fmt ".toByteArray())
+                .putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+                .put("data".toByteArray()).putInt(pcm.size)
+            return h.array() + pcm
+        }
+
         fun fromWav(bytes: ByteArray): VoiceEnvelope? = runCatching {
             val b = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
             var pos = 12; var rate = 24000; var channels = 1; var bits = 16; var dataAt = -1; var dataLen = 0

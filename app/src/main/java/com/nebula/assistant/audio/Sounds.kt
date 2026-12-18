@@ -12,11 +12,10 @@ import android.provider.Settings
 import com.nebula.assistant.R
 import com.nebula.assistant.data.NebulaPrefs
 
-/** Nebula's original sound identity. */
+/** Nebula's original sound identity. Played on the assistant channel: media volume, not silenced by Do Not Disturb (like the PC). */
 enum class NebulaSound(val res: Int, val cue: Boolean) {
     WAKE(R.raw.nebula_wake, true),
     LISTEN_END(R.raw.nebula_listen_end, true),
-    THINKING(R.raw.nebula_thinking, true),
     SUCCESS(R.raw.nebula_success, false),
     NEEDS_INPUT(R.raw.nebula_needs_input, false),
     FAILURE(R.raw.nebula_failure, false),
@@ -25,13 +24,64 @@ enum class NebulaSound(val res: Int, val cue: Boolean) {
     GOAL(R.raw.nebula_goal, false),
 }
 
+/**
+ * Nebula's thinking sound: loops softly while Nebula works out an answer (the assistant and Live),
+ * fading in, and fading out the moment Nebula starts to speak. Follows the "voice cues" setting.
+ */
+object ThinkingLoop {
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var player: android.media.MediaPlayer? = null
+    private var vol = 0f
+    private var target = 0f
+    private const val LEVEL = 0.32f
+    private val owners = mutableSetOf<String>()
+
+    /** [who] ("assistant", "live") wants the sound on or off; it plays while anyone wants it. */
+    fun set(context: Context, who: String, on: Boolean) = main.post {
+        if (on) owners += who else owners -= who
+        if (owners.isNotEmpty() && NebulaPrefs(context).voiceCues) start(context.applicationContext) else fadeTo(0f)
+    }
+
+    private fun start(context: Context) {
+        if (player == null) player = runCatching {
+            android.media.MediaPlayer().apply {
+                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                context.resources.openRawResourceFd(R.raw.nebula_thinking).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                isLooping = true
+                prepare()
+                setVolume(0f, 0f); vol = 0f
+                start()
+            }
+        }.getOrNull()
+        fadeTo(LEVEL)
+    }
+
+    private val step = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            vol += if (target > vol) 0.04f else -0.05f
+            if ((target > 0f && vol >= target) || (target == 0f && vol <= 0f)) vol = target
+            runCatching { p.setVolume(vol, vol) }
+            if (vol != target) main.postDelayed(this, 25)
+            else if (vol == 0f) { runCatching { p.stop(); p.release() }; player = null }
+        }
+    }
+
+    private fun fadeTo(v: Float) {
+        target = v
+        main.removeCallbacks(step)
+        if (player != null) main.post(step)
+    }
+}
+
 object Sounds {
     private var pool: SoundPool? = null
     private val ids = mutableMapOf<NebulaSound, Int>()
     private val loaded = mutableSetOf<Int>()
 
     private fun pool(context: Context): SoundPool = pool ?: SoundPool.Builder().setMaxStreams(3)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
         .build().also { p ->
             p.setOnLoadCompleteListener { sp, id, status -> if (status == 0) { loaded += id; pendingPlay.remove(id)?.let { v -> sp.play(id, v, v, 1, 0, 1f) } } }

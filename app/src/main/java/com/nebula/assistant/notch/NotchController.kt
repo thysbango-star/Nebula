@@ -217,6 +217,8 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         // Full-screen glow while Nebula is listening (not in games).
         scope.launch {
             combine(VoiceState.session, com.nebula.assistant.voice.PresenceState.minimised) { s, m -> s to m }.collect { (s, minimised) ->
+                // Nebula's thinking sound, for exactly as long as it's thinking.
+                com.nebula.assistant.audio.ThinkingLoop.set(service, "assistant", s.active && s.phase == VoiceState.Phase.THINKING)
                 // Compact presence: the screen stays clear (no blur, no shade); only the small capsule floats.
                 if (s.active && !s.gaming) { showGlow(); setGlowBlur(!minimised); main.removeCallbacks(hideCall); callView?.visibility = View.VISIBLE }
                 else if (!s.active) { setGlowBlur(false); hideGlowSoon(); main.removeCallbacks(hideCall); main.postDelayed(hideCall, 500) }

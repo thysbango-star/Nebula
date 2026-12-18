@@ -77,9 +77,12 @@ class NebulaPrefs(context: Context) {
     var onboarded: Boolean get() = bool("onboarded", false); set(v) = setBool("onboarded", v)
 
     // Voice: "gemini" (natural, same voice as Live), "eleven" (ElevenLabs), "system" (phone voice). Old "groq" means gemini.
-    var voiceEngine: String get() = (sp.getString("voice_engine", "gemini") ?: "gemini").let { if (it == "groq") "gemini" else it }
+    var voiceEngine: String get() = (sp.getString("voice_engine", "eleven") ?: "eleven").let { if (it == "groq") "eleven" else it }
         set(v) = sp.edit().putString("voice_engine", v).apply()
     var elevenKey: String get() = sp.getString("eleven_key", "") ?: ""; set(v) = sp.edit().putString("eleven_key", v.trim()).apply()
+    /** ElevenLabs quality: false = their best model (eleven_multilingual_v2), true = faster replies (eleven_flash_v2_5). */
+    var elevenFast: Boolean get() = bool("eleven_fast", false); set(v) = setBool("eleven_fast", v)
+    var elevenVoiceName: String get() = sp.getString("eleven_voice_name", "Rachel") ?: "Rachel"; set(v) = sp.edit().putString("eleven_voice_name", v).apply()
     var elevenVoice: String get() = sp.getString("eleven_voice", "21m00Tcm4TdlvDq8ikWAM") ?: "21m00Tcm4TdlvDq8ikWAM"; set(v) = sp.edit().putString("eleven_voice", v).apply()
 
     // Notch size & position (live-adjustable)
