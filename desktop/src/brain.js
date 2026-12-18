@@ -430,6 +430,15 @@ You're on a live voice call, so talk like a friendly, capable person on the phon
 - If the user interrupts, stop and listen. Pick up from what they just said, not from where you were.
 - End naturally and briefly. When a task is done: "Done. Anything else?" If they say no: "Cool, take care."`;
 
+// C.O.I.N.: how Nebula thinks in conversation (same rules as the phone).
+const COIN_RULES = [
+  'How you think in conversation:',
+  '- Keep track of what "it", "that", "the second one" refer to from the last few turns and resolve them yourself. When the user clearly changes topic, let the old thread go.',
+  '- Reversible things: just do them and say how to change it. Anything you can\'t undo: ask one short question if a detail is really missing, never guess.',
+  '- Speak the headline only. Never read out long lists, links or bulk numbers.',
+  '- If you misheard or got something wrong, fix it in one sentence and move on.',
+].join('\n');
+
 function systemPrompt(search) {
   const now = new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -446,6 +455,7 @@ function systemPrompt(search) {
     `It is now ${now}, time zone ${tz}. Use this for "today", "tonight", "this weekend" and local answers; if a question needs the user's city and you can't tell it, ask briefly.`,
     'The PC itself handles the R3cket auto-clicker ("auto-click", "stop clicking", "click faster"), timers ("set a timer for 10 minutes") and opening apps or sites ("open Spotify", "open YouTube"). If the user asks for one of those in a way that did not trigger it, tell them the phrase to use.',
     "If you can't do something, say so in one sentence.",
+    COIN_RULES,
     VOICE_STYLE,
   ].join('\n');
 }

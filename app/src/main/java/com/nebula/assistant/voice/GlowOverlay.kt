@@ -165,6 +165,7 @@ fun GlowOverlay() {
             }
         }
     }
+    NotchHalo()
 }
 
 private fun DrawScope.corner(at: Offset, r: Float, c: Color, a: Float) {
