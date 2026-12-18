@@ -633,7 +633,12 @@ function renderSettings() {
 
   <div class="group"><h3>Voice <small style="color:${d.voiceProblem && d.voiceEngine !== 'system' ? 'var(--warn)' : 'var(--ok)'}">${d.voiceEngine === 'system' ? 'Windows' : d.voiceProblem ? 'Using Windows voice' : 'Natural'}</small></h3>
     <p class="sub">How Nebula sounds when it talks back.</p>
-    <div class="chiprow">${[['gemini', 'Natural'], ['system', 'Windows voice']].map(([v, l]) => `<button class="chip press ${(d.voiceEngine || 'gemini') === v ? 'on' : ''}" data-engine="${v}">${l}</button>`).join('')}</div>
+    <div class="chiprow">${[['eleven', 'ElevenLabs'], ['gemini', 'Gemini'], ['system', 'Windows voice']].map(([v, l]) => `<button class="chip press ${(d.voiceEngine || 'eleven') === v ? 'on' : ''}" data-engine="${v}">${l}</button>`).join('')}</div>
+    ${(d.voiceEngine || 'eleven') === 'eleven' ? `<p class="sub" style="margin-top:12px">Clean, sophisticated voices from ElevenLabs. Paste your API key (elevenlabs.io → Profile → API keys); it stays on this PC. Nebula still thinks and searches with Gemini.</p>
+      <input class="field" type="password" id="sEleven" placeholder="${d.hasEleven ? 'Key saved · paste to replace' : 'ElevenLabs key'}" spellcheck="false">
+      <div class="row"><button class="pill press" id="sElevenSave">Save key</button>${d.hasEleven ? '<button class="pill press" id="sElevenVoices">Load my voices</button>' : ''}</div>
+      <div class="slider" style="margin-top:10px">Voice: ${esc(d.elevenVoiceName || 'Rachel')}</div><div class="chiprow" id="sElevenList"></div>
+      <div class="row"><div class="g"><div>Faster replies</div><small>ElevenLabs' quickest model. Off: their best-sounding model, a moment slower to start.</small></div>${sw('sElevenFast', d.elevenFast)}</div>` : ''}
     ${(d.voiceEngine || 'gemini') === 'gemini' ? `<p class="sub" style="margin-top:12px">Nebula's own natural voice from Gemini, the same as on your phone, using your Gemini key.</p>
       <div class="slider" style="margin-top:14px">Voice</div><div class="chiprow">${VOICES.map(([v, l]) => `<button class="chip press ${(d.geminiVoice || 'Charon') === v ? 'on' : ''}" data-voice="${v}">${l}</button>`).join('')}</div>` : ''}
     <div class="row"><button class="pill primary press" id="sHear">▶ Hear Nebula</button></div><div class="status" id="sVoiceStatus">${d.voiceProblem ? `Last problem: ${esc(d.voiceProblem)}` : ''}</div></div>
@@ -705,6 +710,15 @@ function renderSettings() {
   on('sSens', 'onchange', (e) => setS({ sensitivity: +e.target.value }));
   on('sSpeak', 'onchange', (e) => setS({ speak: e.target.checked }));
   B.querySelectorAll('[data-engine]').forEach((b) => (b.onclick = () => setS({ voiceEngine: b.dataset.engine }).then(renderSettings)));
+  on('sElevenSave', 'onclick', async () => { const v = $('sEleven').value.trim(); if (v) { await setS({ elevenKey: v }); renderSettings(); } });
+  on('sElevenFast', 'onchange', (e) => setS({ elevenFast: e.target.checked }));
+  on('sElevenVoices', 'onclick', async () => {
+    const r = await api.invoke('settings:eleven-voices');
+    const box = $('sElevenList'); if (!box) return;
+    if (r.error) { box.textContent = r.error; return; }
+    box.innerHTML = r.voices.map((v) => `<button class="chip press ${v.id === S.elevenVoice ? 'on' : ''}" data-eleven="${esc(v.id)}">${esc(v.name)}</button>`).join('');
+    box.querySelectorAll('[data-eleven]').forEach((b) => (b.onclick = () => setS({ elevenVoice: b.dataset.eleven, elevenVoiceName: b.textContent }).then(renderSettings)));
+  });
   B.querySelectorAll('[data-voice]').forEach((b) => (b.onclick = () => setS({ geminiVoice: b.dataset.voice }).then(renderSettings)));
   B.querySelectorAll('[data-theme]').forEach((b) => (b.onclick = () => setS({ theme: b.dataset.theme }).then((x) => { applyTheme(x); renderSettings(); })));
   let audio = null;

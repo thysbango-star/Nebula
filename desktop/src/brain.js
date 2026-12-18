@@ -22,10 +22,10 @@ class SpokenError extends Error {
 
 class Brain {
   /** @param {{get:Function,set:Function}} config  @param {Function} getKey */
-  constructor(config, getKey, rotateKey = () => false) {
+  constructor(config, getKey, getElevenKey = () => '') {
     this.config = config;
     this.getKey = getKey;
-    this.rotateKey = rotateKey; // switches to the next backup key; returns false if there isn't one
+    this.getElevenKey = getElevenKey;
     this.history = [];
   }
 
@@ -159,6 +159,10 @@ class Brain {
    * calling onChunk as each arrives so playback can start straight away.
    */
   async speak(text, onChunk, opts = {}) {
+    // ElevenLabs is Nebula's voice when its key is set (call bots keep their own Gemini voices); Gemini's voice is the backup.
+    if (!opts.voice && this.config.get('voiceEngine') !== 'gemini' && this.getElevenKey()) {
+      try { return await this.speakEleven(text, onChunk); } catch (e) { if (!this.getKey()) throw e; }
+    }
     const key = this.getKey();
     if (!key) throw new SpokenError('Add your Gemini key first.');
     const tone = opts.tone ? String(opts.tone).replace(/[^a-z -]/gi, '').slice(0, 24) : '';
@@ -185,6 +189,35 @@ class Brain {
       return wavFromPcm(Buffer.from(inline.data, 'base64'), rate);
     };
     // Fetch the next piece while the current one is being handed over.
+    let next = fetchOne(parts[0]);
+    for (let i = 0; i < parts.length; i++) {
+      const buf = await next;
+      if (i + 1 < parts.length) next = fetchOne(parts[i + 1]).catch((e) => e);
+      if (buf instanceof Error) { if (i === 0) throw buf; return; }
+      if (onChunk(buf, i === parts.length - 1) === false) return;
+    }
+  }
+
+  /** ElevenLabs: clean, sophisticated voices. Raw 24 kHz PCM per sentence group, wrapped as WAV for the island. */
+  async speakEleven(text, onChunk) {
+    const key = this.getElevenKey();
+    const voice = this.config.get('elevenVoice') || '21m00Tcm4TdlvDq8ikWAM';
+    const model = this.config.get('elevenFast') ? 'eleven_flash_v2_5' : 'eleven_multilingual_v2';
+    const parts = chunkText(text, 420);
+    const fetchOne = async (input) => {
+      let res;
+      try {
+        res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=pcm_24000`, {
+          method: 'POST', signal: AbortSignal.timeout(30000),
+          headers: { 'xi-api-key': key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: input, model_id: model, voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } }),
+        });
+      } catch { throw new SpokenError("I couldn't reach ElevenLabs."); }
+      if (res.status === 401) throw new SpokenError("ElevenLabs didn't accept the key.");
+      if (res.status === 429) throw new SpokenError('ElevenLabs limit reached for now.');
+      if (!res.ok) throw new SpokenError(`ElevenLabs error ${res.status}.`);
+      return wavFromPcm(Buffer.from(await res.arrayBuffer()), 24000);
+    };
     let next = fetchOne(parts[0]);
     for (let i = 0; i < parts.length; i++) {
       const buf = await next;

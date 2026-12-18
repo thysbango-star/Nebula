@@ -65,7 +65,11 @@ const DEFAULTS = {
   model: '',
   noSearchModel: '',
   geminiKeyEnc: '',
-  voiceEngine: 'gemini', // 'gemini' (Nebula's natural Gemini voice) | 'system' (Windows voice)
+  voiceEngine: 'eleven', // 'eleven' (ElevenLabs, the default) | 'gemini' (Gemini's natural voice) | 'system' (Windows voice)
+  elevenKeyEnc: '',
+  elevenVoice: '21m00Tcm4TdlvDq8ikWAM',
+  elevenVoiceName: 'Rachel',
+  elevenFast: false,
   geminiVoice: 'Charon',
   islandScale: 1,        // 0.7 – 1.5
   islandX: 0,            // px from centre
@@ -101,7 +105,7 @@ function loadConfig() {
   // Groq is gone: Nebula runs on Gemini. Forget any Groq keys and Orpheus settings this PC still holds.
   if ('groqKeyEnc' in configData || 'groqExtraEnc' in configData || configData.voiceEngine === 'groq') {
     for (const k of ['groqKeyEnc', 'groqExtraEnc', 'activeKey', 'groqVoice', 'voiceModel']) delete configData[k];
-    if (configData.voiceEngine === 'groq') configData.voiceEngine = 'gemini';
+    if (configData.voiceEngine === 'groq') configData.voiceEngine = 'eleven';
     configData.model = ''; configData.noSearchModel = '';
     saveConfig();
   }
@@ -122,6 +126,7 @@ function encrypt(key) {
   return key ? buf.toString('base64') : '';
 }
 function getKey() { const k = decrypt(configData.geminiKeyEnc); return k.length >= 20 ? k : ''; }
+function getElevenKey() { const k = decrypt(configData.elevenKeyEnc); return k.length >= 20 ? k : ''; }
 function setKey(raw) {
   const key = cleanKey(raw);
   configData.geminiKeyEnc = key ? encrypt(key) : '';
@@ -394,7 +399,7 @@ function onAudio(samples) {
 
 // ------------------------------------------------------------------ the conversation
 
-const brain = new Brain(config, getKey);
+const brain = new Brain(config, getKey, getElevenKey);
 let store = null; let agent = null; let workspace = null; let wsWin = null;
 let voiceConv = null; // the chat that voice requests go into (kept for 10 minutes)
 
@@ -1020,7 +1025,7 @@ async function speakOut(text, token) {
   if (configData.interruptOn !== false && session.voice && ears) {
     ears.postMessage({ type: 'barge', token, tuning: interrupt.tuning(configData.interruptSens ?? 0.5, true) });
   }
-  if (configData.voiceEngine === 'gemini' && getKey()) {
+  if (configData.voiceEngine !== 'system' && (getKey() || getElevenKey())) {
     let sent = 0;
     try {
       await brain.speak(text, (buf, last) => {
@@ -1170,7 +1175,7 @@ function broadcastSettings() {
 }
 function settingsPayload() {
   return {
-    ...configData, geminiKeyEnc: undefined, hasKey: !!getKey(), activeHotkey: registeredHotkey,
+    ...configData, geminiKeyEnc: undefined, elevenKeyEnc: undefined, hasEleven: !!getElevenKey(), hasKey: !!getKey(), activeHotkey: registeredHotkey,
     wakeStatus: !configData.wakeEnabled ? 'off' : wake ? 'listening' : (wakeError || 'starting'),
     voiceProblem, gaming: r3.gaming, game: r3.exe, helperProblem: helper.failed,
     dark: configData.theme === 'dark' || (configData.theme !== 'light' && nativeTheme.shouldUseDarkColors), platform: process.platform,
@@ -1320,7 +1325,8 @@ function wireIpc() {
     const before = { ...configData };
     for (const [k, v] of Object.entries(patch || {})) {
       if (k === 'geminiKey') setKey(v);
-      else if (k in DEFAULTS && k !== 'geminiKeyEnc') configData[k] = v;
+      else if (k === 'elevenKey') { const e = cleanKey(v); configData.elevenKeyEnc = e ? encrypt(e) : ''; }
+      else if (k in DEFAULTS && k !== 'geminiKeyEnc' && k !== 'elevenKeyEnc') configData[k] = v;
     }
     saveConfig();
     if (before.sensitivity !== configData.sensitivity || before.wakeEnabled !== configData.wakeEnabled) { initWake(); updateEar(); }
@@ -1348,11 +1354,21 @@ function wireIpc() {
     return settingsPayload();
   });
   ipcMain.handle('settings:test', (_e, key) => brain.test(key));
+  // The voices on the user's own ElevenLabs account.
+  ipcMain.handle('settings:eleven-voices', async () => {
+    const key = getElevenKey(); if (!key) return { error: 'Add your ElevenLabs key first.' };
+    try {
+      const r = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) return { error: r.status === 401 ? "ElevenLabs didn't accept the key." : `ElevenLabs error ${r.status}.` };
+      const j = await r.json();
+      return { voices: (j.voices || []).map((v) => ({ id: v.voice_id, name: String(v.name || '').split(' - ')[0] })).filter((v) => v.id) };
+    } catch (e) { return { error: "Couldn't reach ElevenLabs." }; }
+  });
   // Voice preview in Settings: natural voice clips, or tell the page to use the Windows voice.
   ipcMain.handle('settings:voice-test', async () => {
     const line = "Hey, I'm Nebula. This is how I'll sound when we talk.";
-    if (configData.voiceEngine !== 'gemini') return { clips: [], text: line };
-    if (!getKey()) return { clips: [], text: line, problem: 'Add your Gemini key first.' };
+    if (configData.voiceEngine === 'system') return { clips: [], text: line };
+    if (!getKey() && !getElevenKey()) return { clips: [], text: line, problem: 'Add your ElevenLabs key (or Gemini key) first.' };
     const clips = [];
     try { await brain.speak(line, (buf) => { clips.push(buf.toString('base64')); }); return { clips, text: line }; }
     catch (e) { voiceProblem = e.spoken || e.message; return { clips: [], text: line, problem: voiceProblem }; }
@@ -1366,7 +1382,7 @@ function wireIpc() {
     try { const list = await brain.nameSpellings(name, heard); return list.length ? list : [name]; } catch { return [name]; }
   });
   ipcMain.handle('settings:say', async (_e, text) => {
-    if (configData.voiceEngine !== 'gemini' || !getKey()) return { clips: [], text };
+    if (configData.voiceEngine === 'system' || (!getKey() && !getElevenKey())) return { clips: [], text };
     const clips = [];
     try { await brain.speak(text, (buf) => { clips.push(buf.toString('base64')); }); return { clips, text }; } catch (e) { return { clips: [], text, problem: e.spoken || e.message }; }
   });

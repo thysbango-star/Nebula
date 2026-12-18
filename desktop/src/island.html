@@ -1349,7 +1349,28 @@ function wakeLoop() { if (parked) { parked = false; requestAnimationFrame(loop);
 requestAnimationFrame(loop);
 
 // ---------------------------------------------------------------- wiring
-api.on('island:state', (s) => { state = { ...state, ...s }; render(); });
+api.on('island:state', (s) => { state = { ...state, ...s }; render(); thinkingLoop(state.active && state.phase === 'thinking'); });
+
+// Nebula's thinking sound: loops softly while Nebula thinks, fading in, and out the moment it answers.
+let thinkAudio = null, thinkFade = 0;
+function thinkingLoop(on) {
+  if (on && state.cues === false) on = false;
+  if (on && !thinkAudio) {
+    thinkAudio = new Audio('sounds/nebula-thinking.ogg'); thinkAudio.loop = true; thinkAudio.volume = 0;
+    thinkAudio.play().catch(() => {});
+  }
+  if (!thinkAudio) return;
+  const target = on ? 0.32 : 0;
+  cancelAnimationFrame(thinkFade);
+  const step = () => {
+    const a = thinkAudio; if (!a) return;
+    const v = a.volume + (target > a.volume ? 0.03 : -0.04);
+    a.volume = Math.max(0, Math.min(1, (target > a.volume ? Math.min(v, target) : Math.max(v, target))));
+    if (a.volume !== target) thinkFade = requestAnimationFrame(step);
+    else if (target === 0) { a.pause(); thinkAudio = null; }
+  };
+  thinkFade = requestAnimationFrame(step);
+}
 
 // ---------------- Nebula Beam (only real transfers: the bar is the real fraction sent)
 let beam = null; let beamHide = 0; let planeT = 0;
