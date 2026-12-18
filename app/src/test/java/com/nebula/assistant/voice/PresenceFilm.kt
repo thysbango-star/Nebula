@@ -234,7 +234,9 @@ class PresenceFilm {
         val v = (rule.activity.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0)
         val w = v.width and 1.inv(); val h = v.height and 1.inv()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        v.draw(android.graphics.Canvas(bmp))
+        try { v.draw(android.graphics.Canvas(bmp)) } catch (e: Throwable) {
+            println("FILM DRAW FAILED in scene $scene at frame $frame"); e.printStackTrace(System.out); throw e
+        }
         val tool = System.getProperty("nebula.ffmpeg").orEmpty()
         if (raw == null && tool.isNotEmpty() && File(tool).canExecute()) {
             ffmpeg = ProcessBuilder(tool, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${w}x$h", "-r", "$fps", "-i", "-",
