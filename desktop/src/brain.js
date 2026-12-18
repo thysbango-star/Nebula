@@ -46,9 +46,9 @@ class Brain {
         if (!m) throw new SpokenError('The AI returned an empty answer.');
         return { content: m.content || '', tool_calls: m.tool_calls || [], sources: sourcesFrom(m) };
       } catch (e) {
-        if (e instanceof ApiError && e.code === 429 && waits < 3) {
-          const s = 4 + waits * 4;
-          onWait(`Gemini is busy, waiting ${s}s…`); waits++;
+        if (e instanceof ApiError && e.code === 429 && waits < 1 && !/quota|billing|credit/i.test(e.message)) {
+          const s = 3;
+          onWait('One moment…'); waits++;
           await new Promise((r) => setTimeout(r, s * 1000)); continue;
         }
         throw toSpoken(e);
@@ -382,9 +382,9 @@ function toSpoken(e) {
   if (e.code === 401 || t.includes('api key')) return new SpokenError("My Gemini key isn't working. Check it in Nebula settings.", detail);
   if (e.code === 403) return new SpokenError("My Gemini key doesn't have access to that.", detail);
   if (e.code === 413 || t.includes('too large')) return new SpokenError('That was too long for me. Try a shorter question.', detail);
-  if (e.code === 429) return new SpokenError("I've hit Gemini's limit for now. Try again in a little while.", detail);
+  if (e.code === 429) return new SpokenError("Sorry, I couldn't get through just now. Give it another go in a moment.", detail);
   if (isModelGone(e)) return new SpokenError("That AI model isn't available.", detail);
-  if (e.code >= 500) return new SpokenError('Gemini is having trouble right now. Try again in a moment.', detail);
+  if (e.code >= 500) return new SpokenError("Sorry, I couldn't get through just now. Give it another go in a moment.", detail);
   return new SpokenError(`My AI brain returned an error (${e.code}).`, detail);
 }
 
