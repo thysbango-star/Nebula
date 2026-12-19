@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import com.nebula.assistant.R
 import com.nebula.assistant.wake.Notifications
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Keeps Nebula Live running when you leave the app (microphone), and owns screen sharing (media projection):
@@ -40,17 +41,20 @@ class LiveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { Live.stop(); stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP -> { Live.stop(); stopSelf(startId); return START_NOT_STICKY }
             ACTION_STOP_SCREEN -> { endScreen(); foreground(false); return START_NOT_STICKY }
             ACTION_SCREEN -> {
-                foreground(true)
+                foreground(true); startDelivered()
+                if (Live.phase.value == Live.Phase.OFF) { stopSelf(startId); return START_NOT_STICKY }
                 @Suppress("DEPRECATION") val data: Intent? = intent.getParcelableExtra("data")
                 val code = intent.getIntExtra("code", 0)
                 if (data != null) startScreen(code, data) else Live.setSource(Live.Source.NONE)
                 return START_NOT_STICKY
             }
         }
-        foreground(false)
+        foreground(false); startDelivered()
+        // Live was ended before this start reached us: only now is it safe to stop.
+        if (Live.phase.value == Live.Phase.OFF) stopSelf(startId)
         return START_NOT_STICKY
     }
 
@@ -109,6 +113,19 @@ class LiveService : Service() {
         const val ACTION_STOP = "nebula.live.STOP"
         const val ACTION_SCREEN = "nebula.live.SCREEN"
         const val ACTION_STOP_SCREEN = "nebula.live.STOP_SCREEN"
+
+        // Android crashes the app if a service asked for with startForegroundService is stopped before it has called
+        // startForeground. So starts still on their way are counted, and stop() leaves those to stop themselves.
+        private val startsPending = AtomicInteger(0)
+        private fun startDelivered() { startsPending.updateAndGet { (it - 1).coerceAtLeast(0) } }
+
+        fun start(ctx: Context, intent: Intent = Intent(ctx, LiveService::class.java)) {
+            startsPending.incrementAndGet()
+            try { ContextCompat.startForegroundService(ctx, intent) } catch (e: RuntimeException) { startDelivered(); throw e }
+        }
+
+        fun stop(ctx: Context) { if (startsPending.get() == 0) ctx.stopService(Intent(ctx, LiveService::class.java)) }
+
         fun stopScreen(ctx: Context) { runCatching { ctx.startService(Intent(ctx, LiveService::class.java).setAction(ACTION_STOP_SCREEN)) } }
     }
 }
@@ -124,7 +141,7 @@ class LiveScreenActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
         if (resultCode == RESULT_OK && data != null) {
-            ContextCompat.startForegroundService(this, Intent(this, LiveService::class.java).setAction(LiveService.ACTION_SCREEN).putExtra("code", resultCode).putExtra("data", data))
+            LiveService.start(this, Intent(this, LiveService::class.java).setAction(LiveService.ACTION_SCREEN).putExtra("code", resultCode).putExtra("data", data))
             // Go home so there's something to look at; Live keeps talking in the background.
             startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } else Live.setSource(Live.Source.NONE)
