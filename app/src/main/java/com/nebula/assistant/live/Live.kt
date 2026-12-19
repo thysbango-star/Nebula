@@ -2,7 +2,6 @@ package com.nebula.assistant.live
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -11,7 +10,6 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.util.Base64
-import androidx.core.content.ContextCompat
 import com.nebula.assistant.data.ChatMessage
 import com.nebula.assistant.data.NebulaPrefs
 import com.nebula.assistant.data.Store
@@ -128,7 +126,7 @@ object Live {
             }
         }
         communicationAudio(true)
-        ContextCompat.startForegroundService(ctx, Intent(ctx, LiveService::class.java))
+        LiveService.start(ctx)
         startPlayer()
         connect(Phase.CONNECTING)
     }
@@ -145,7 +143,7 @@ object Live {
         _source.value = Source.NONE; _level.value = 0f; _mic.value = 0f; _minimized.value = false
         approvalAnswer?.complete(false); _approval.value = null
         communicationAudio(false)
-        app?.let { it.stopService(Intent(it, LiveService::class.java)) }
+        app?.let { LiveService.stop(it) }
         saveTranscript()
         Coin.set(CoinState.SESSION_ENDED)
         scope.coroutineContext[Job]?.cancel()
