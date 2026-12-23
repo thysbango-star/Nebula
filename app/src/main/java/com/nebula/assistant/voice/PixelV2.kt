@@ -137,8 +137,8 @@ internal class V2Renderer {
             dot.shader = dotShader
             for (b in 0 until buckets) if (counts[b] > 0) {
                 val u = b / (buckets - 1f)
-                dot.strokeWidth = (if (lite) 1.6f else 1.0f + 1.5f * u) * dp
-                dot.alpha = (255 * (0.22f + 0.70f * u)).toInt()
+                dot.strokeWidth = (if (lite) 1.6f else 0.9f + 1.2f * u) * dp
+                dot.alpha = (255 * (0.18f + 0.55f * u)).toInt()
                 c.drawPoints(pts[b], 0, counts[b], dot)
             }
         }
