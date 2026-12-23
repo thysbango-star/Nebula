@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -87,8 +88,9 @@ fun IridiumOverlay() {
         if (lastSeq == -1) pos.snapTo(pillAnchor)
         lastSeq = a.seq
         arrive.snapTo(0f)
-        pos.animateTo(Offset(a.x, a.y), spring(dampingRatio = 0.82f, stiffness = 240f))
-        arrive.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        // The highlight lands with the cursor (both done inside Iridium.GLIDE_MS), not after it settles.
+        launch { arrive.animateTo(1f, tween(280, delayMillis = 200, easing = FastOutSlowInEasing)) }
+        pos.animateTo(Offset(a.x, a.y), spring(dampingRatio = 0.84f, stiffness = 320f))
     }
     LaunchedEffect(s.active) { if (!s.active) lastSeq = -1 }
 
