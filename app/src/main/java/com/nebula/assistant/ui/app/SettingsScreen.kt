@@ -952,7 +952,7 @@ private fun IntelligenceGroup(prefs: NebulaPrefs) {
     Group("Rovian Intelligence 26.4", listOfNotNull("Gemini".takeIf { hasGem }, "OpenAI".takeIf { hasOai }, "Groq".takeIf { hasGrq }).joinToString(" · ").ifBlank { "No keys" }, p.dim) {
         Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             RovianMark(44.dp)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.padding(start = 12.dp))
             Text("Nebula's intelligence, by Rovian. Tap the mark to play it again.", style = MaterialTheme.typography.bodySmall, color = p.dim)
         }
         Text("Gemini does everything: chat, thinking, vision, hearing, Nebula's voice, Live and images. OpenAI is optional: it steps in if Gemini can't answer, and makes OpenAI images.",

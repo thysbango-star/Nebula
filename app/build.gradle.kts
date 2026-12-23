@@ -19,7 +19,7 @@ android {
 
         ndk {
             // Phones only (arm64): the x86_64 copy for emulators added 13 MB to every download.
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += if (project.hasProperty("abiAll")) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a")
         }
     }
 
