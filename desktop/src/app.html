@@ -610,8 +610,8 @@ function renderSettings() {
   const d = S;
   $('setBody').innerHTML = `
   <div class="group"><h3>AI brain <small style="color:${d.hasKey ? 'var(--ok)' : 'var(--warn)'}">${d.hasKey ? 'Connected' : 'Not set up'}</small></h3>
-    <p class="sub">Nebula thinks, listens and speaks with Google's Gemini. Paste your key from aistudio.google.com (starts with AIza). It stays on this PC.</p>
-    <input class="field" type="password" id="sKey" placeholder="${d.hasKey ? 'Replace key…' : 'AIza…'}" spellcheck="false">
+    <p class="sub">Nebula thinks, listens and speaks with Google's Gemini. Paste your key from aistudio.google.com (starts with AQ). It stays on this PC.</p>
+    <input class="field" type="password" id="sKey" placeholder="${d.hasKey ? 'Replace key…' : 'AQ…'}" spellcheck="false">
     <div class="row"><button class="pill primary press" id="sSave">Save</button><button class="pill press" id="sTest">Test</button><span class="g"></span><a id="sGet">Get a free key ›</a></div>
     <div class="status" id="sKeyStatus"></div></div>
 

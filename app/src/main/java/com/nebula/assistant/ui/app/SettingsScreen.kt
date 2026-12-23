@@ -84,10 +84,10 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
         }
 
         Group("Gemini · Nebula's brain and voice", if (hasKey) "Connected" else "Not set up", if (hasKey) p.ok else p.warn) {
-            Text("Nebula thinks, listens and speaks with Google's Gemini. Paste your key from aistudio.google.com (starts with AIza). It stays on this phone.", style = MaterialTheme.typography.bodySmall, color = p.dim)
+            Text("Nebula thinks, listens and speaks with Google's Gemini. Paste your key from aistudio.google.com (starts with AQ). It stays on this phone.", style = MaterialTheme.typography.bodySmall, color = p.dim)
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
-                if (key.isEmpty()) Text(if (hasKey) "Replace key…" else "AIza…", color = p.faint, style = MaterialTheme.typography.bodyMedium)
+                if (key.isEmpty()) Text(if (hasKey) "Replace key…" else "AQ…", color = p.faint, style = MaterialTheme.typography.bodyMedium)
                 BasicTextField(key, { key = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
             }

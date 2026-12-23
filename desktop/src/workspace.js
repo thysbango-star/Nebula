@@ -270,7 +270,7 @@ function sensitiveScan(text) {
   if (/(?:\+\d{1,3}[\s-]?)?(?:\(?\d{2,4}\)?[\s-]?){2,4}\d{3,4}\b/.test(t.replace(/\b\d{4}-\d{2}-\d{2}\b/g, '')) && /\d{3}[\s-]?\d{3,4}[\s-]?\d{3,4}/.test(t)) out.push('a phone number');
   if (/\b\d{13}\b/.test(t)) out.push('what looks like an ID number');
   if (/\b(?:\d[ -]?){15,16}\b/.test(t)) out.push('what looks like a card number');
-  if (/\b(?:sk-[A-Za-z0-9]{16,}|xox[abpr]-[A-Za-z0-9-]{10,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,})\b/.test(t) || /\b(password|passcode|api key|secret key)\s*[:=]/i.test(t)) out.push('a password or key');
+  if (/\b(?:sk-[A-Za-z0-9]{16,}|xox[abpr]-[A-Za-z0-9-]{10,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|AQ\.?[0-9A-Za-z_-]{30,}|gsk_[A-Za-z0-9]{20,})\b/.test(t) || /\b(password|passcode|api key|secret key)\s*[:=]/i.test(t)) out.push('a password or key');
   if (/\b(confidential|internal only|do not share|nda|under embargo)\b/i.test(t)) out.push('something marked confidential');
   return out;
 }
