@@ -20,6 +20,13 @@ log "home and back (background / foreground)"; adb shell input keyevent KEYCODE_
 adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 4; shot 07-foreground
 log "killed and restarted"; adb shell am kill $PKG; adb shell am force-stop $PKG; sleep 2
 adb shell am start -W -n $PKG/.ui.MainActivity | tee -a $OUT/steps.txt; sleep 6; shot 08-restart
+log "notch: accessibility service on, then volume (Volume state) and an app switch"
+adb shell settings put secure enabled_accessibility_services $PKG/$PKG.device.NebulaAccessibility
+adb shell settings put secure accessibility_enabled 1; sleep 6
+adb shell input keyevent KEYCODE_HOME; sleep 2; shot 10-notch-rest
+adb shell input keyevent KEYCODE_VOLUME_UP; sleep 0.7; shot 11-notch-volume
+adb shell input keyevent KEYCODE_VOLUME_DOWN; sleep 0.4; shot 12-notch-volume-b; sleep 4; shot 13-notch-settled
+adb shell dumpsys window windows | grep -E "Window #|mOwnerUid|Nebula" | grep -B1 -i nebula | head -20 >> $OUT/steps.txt
 log "extended run (60 s, memory before/after)"
 adb shell dumpsys meminfo $PKG | grep -E "TOTAL|Graphics" | head -3 | tee -a $OUT/steps.txt
 for i in $(seq 1 12); do adb shell input swipe 540 1400 540 700 200; sleep 5; done
