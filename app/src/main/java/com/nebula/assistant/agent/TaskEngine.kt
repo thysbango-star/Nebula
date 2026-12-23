@@ -554,6 +554,7 @@ How to work:
 - If the user attached a photo, it is included in their message: look at it and answer about it.
 ${memoryBlock()}
 ${com.nebula.assistant.rovian.Cox.RULES.trim()}
+${com.nebula.assistant.voice.Lang.rule(prefs.voiceLanguage)}
 ${runCatching { com.nebula.assistant.rovian.Cox.block(context) }.getOrDefault("")}
 ${com.nebula.assistant.rovian.Coin.STYLE}
 ${if (voice) com.nebula.assistant.rovian.Coin.VOICE else ""}

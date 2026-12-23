@@ -28,7 +28,9 @@ object Hearing {
         val openai = NebulaPrefs.cleanKey(prefs.openaiKey)
         if (gemini.isEmpty() && openai.isEmpty()) throw IllegalStateException("I need my AI key first. Add your Gemini key in Nebula's settings.")
         try {
-            if (gemini.isNotEmpty()) gemini(prefs, gemini, wav, coaching) else whisper(prefs, openai, wav, coaching)
+            val t = if (gemini.isNotEmpty()) gemini(prefs, gemini, wav, coaching) else whisper(prefs, openai, wav, coaching)
+            // Unclear, or in a different writing system from the user's language: treat it as "didn't catch that".
+            if (t.contains("[unclear]", ignoreCase = true) || Lang.wrongScript(t, prefs.voiceLanguage)) "" else t
         } catch (e: java.net.UnknownHostException) { throw IllegalStateException("I can't reach the internet right now.")
         } catch (e: IllegalStateException) {
             // Gemini hiccup and there's an OpenAI key: try that once before giving up.
@@ -39,8 +41,10 @@ object Hearing {
     private fun gemini(prefs: NebulaPrefs, key: String, wav: ByteArray, coaching: Boolean): String {
         val hint = if (prefs.userName.isNotBlank() && !coaching) " The speaker's name is ${prefs.userName}; spell it that way." else ""
         val body = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("role", "user").put("parts", org.json.JSONArray()
-            .put(JSONObject().put("text", "Transcribe exactly what is said in this recording, in the language spoken. Reply with only the words, no quotes or notes. " +
-                "If nobody speaks, reply with nothing.$hint"))
+            .put(JSONObject().put("text", "Transcribe exactly what is said in this recording. The speaker talks in ${Lang.name(prefs.voiceLanguage)}: " +
+                "write it in ${Lang.name(prefs.voiceLanguage)}. Only use another language if a whole, clearly spoken sentence is in it. Never translate. " +
+                "If the speech is unclear, mumbled, cut off or just noise, reply with exactly [unclear] instead of guessing. " +
+                "Reply with only the words, no quotes or notes. If nobody speaks, reply with nothing.$hint"))
             .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)))))))
             .put("generationConfig", JSONObject().put("temperature", 0))
         val c = (URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent").openConnection() as HttpURLConnection).apply {
@@ -62,6 +66,7 @@ object Hearing {
         val body = ByteArrayOutputStream()
         fun field(name: String, value: String) = body.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
         field("model", "whisper-1"); field("response_format", "json"); field("temperature", "0")
+        field("language", Lang.code(prefs.voiceLanguage))
         if (prefs.userName.isNotBlank() && !coaching) field("prompt", "My name is ${prefs.userName}.")
         body.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
         body.write(wav); body.write("\r\n--$boundary--\r\n".toByteArray())

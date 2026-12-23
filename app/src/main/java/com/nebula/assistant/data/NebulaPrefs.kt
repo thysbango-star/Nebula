@@ -125,6 +125,8 @@ class NebulaPrefs(context: Context) {
     var lighterEffects: Boolean
         get() = if (sp.contains("lighter_effects")) sp.getBoolean("lighter_effects", false) else com.nebula.assistant.voice.Underlight.defaultLite(appCtx)
         set(v) { sp.edit().putBoolean("lighter_effects", v).apply() }
+    /** The language Nebula listens and answers in ("" = the phone's language). */
+    var voiceLanguage: String get() = sp.getString("voice_language", "") ?: ""; set(v) { sp.edit().putString("voice_language", v).apply() }
     var notchMusic: Boolean get() = bool("notch_music", true); set(v) = setBool("notch_music", v)
     var notchCalls: Boolean get() = bool("notch_calls", true); set(v) = setBool("notch_calls", v)
     var notchMessages: Boolean get() = bool("notch_messages", true); set(v) = setBool("notch_messages", v)

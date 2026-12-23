@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.exp
@@ -43,12 +45,10 @@ const val ISLAND_BOTTOM_DP = 40f
 const val ISLAND_HEIGHT_DP = 80f
 
 /**
- * The full-screen layer under Nebula's presence (never touchable), driven by the Nebula Liquid Engine:
- *  - the screen settles under a soft wash and its corners fade, so it seems to lift towards you;
- *  - liquid light rises from the bottom of the screen, with soft glows coming in from the side edges, in the
- *    engine's colours and moods (listening blue/cyan, thinking violet, speaking brighter with magenta);
- *  - a fine dot texture shows only inside that light; as the pill arrives, a ripple runs out from it through the dots.
- * Edge light can be switched off in Settings; with "Remove animations" on, only the steady light remains.
+ * The full-screen layer under Nebula's presence (never touchable): the V2 pixel engine.
+ * The screen settles under a soft wash with darker corners, a rim of light runs up the sides of the screen and falls
+ * back, pixels rise out of the pill as a dome and fade (see [V2]). V2 Lite on Android 8–9, low-memory phones or with
+ * "Lighter effects" on. Edge light can be switched off in Settings; with "Remove animations" on, only the wash shows.
  */
 @Composable
 fun GlowOverlay() {
@@ -56,77 +56,85 @@ fun GlowOverlay() {
     val presence by PresenceState.current.collectAsState()
     val edgeOn by Glass.edgeLight.collectAsState()
     val reduced = rememberReducedMotion()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val lite = remember { com.nebula.assistant.data.NebulaPrefs(ctx).lighterEffects }
+    val renderer = remember { V2Renderer() }
 
-    val shade = remember { Animatable(0f) }
-    val edge = remember { Animatable(0f) }
-    val ripple = remember { Animatable(1f) }
     val open = presence != Presence.HIDDEN && presence != Presence.COMPACT
+    val shade = remember { Animatable(0f) }
+    val fade = remember { Animatable(0f) }
     LaunchedEffect(open) { shade.animateTo(if (open) 1f else 0f, tween(if (open) 300 else 260, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f))) }
-    LaunchedEffect(open && edgeOn) { edge.animateTo(if (open && edgeOn) 1f else 0f, tween(if (open) 450 else 300)) }
-    LaunchedEffect(s.active, s.startedAt) {
-        if (s.active && edgeOn && !reduced) { ripple.snapTo(0f); ripple.animateTo(1f, tween(1100, easing = LinearEasing)) }
+    LaunchedEffect(open) { fade.animateTo(if (open) 1f else 0f, tween(if (open) 120 else 280)) }
+    val ambientTarget = when {
+        !open || !edgeOn || reduced -> 0f
+        presence == Presence.PROCESSING -> 0.8f
+        presence == Presence.RESPONDING && s.phase == VoiceState.Phase.SPEAKING -> 0.35f + 0.65f * s.level
+        else -> 0f
     }
-    val mood = when (presence) {
-        Presence.ACTIVATION, Presence.LISTENING -> LiquidEngine.Mood.LISTENING
-        Presence.PROCESSING -> LiquidEngine.Mood.THINKING
-        Presence.RESPONDING -> if (s.phase == VoiceState.Phase.SPEAKING) LiquidEngine.Mood.SPEAKING else LiquidEngine.Mood.IDLE
-        else -> LiquidEngine.Mood.IDLE
-    }
-    val liquid = rememberLiquid(mood, s.level, fill = 0.34f + 0.1f * s.level)
-    val dots = remember { List(5) { ArrayList<Offset>(900) } }
-
-    Box(Modifier.fillMaxSize()) {
-        val e = edge.value
-        // liquid light rising from the bottom of the screen
-        if (e > 0.01f) LiquidSurface(liquid, Modifier.fillMaxWidth().fillMaxHeight(0.34f).align(Alignment.BottomCenter)
-            .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(36.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier),
-            alpha = 0.42f * e, grain = 0f)
-        Canvas(Modifier.fillMaxSize()) {
-            liquid.tick
-            val w = size.width; val h = size.height
-            val sh = shade.value
-            if (sh > 0.01f) {
-                drawRect(Color(0xFF16161B).copy(alpha = 0.26f * sh))
-                // the corners fade away, so the screen seems to lift
-                drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.42f * sh),
-                    center = Offset(w / 2f, h * 0.55f), radius = kotlin.math.hypot(w, h) * 0.62f))
+    // The V2 clock: runs from each call-up through the intro, and afterwards only while there's ambient glow.
+    var t by remember { mutableFloatStateOf(V2.DURATION) }
+    var phase by remember { mutableFloatStateOf(0f) }
+    var ambient by remember { mutableFloatStateOf(0f) }
+    val amb by rememberUpdatedState(ambientTarget)
+    LaunchedEffect(s.active, s.startedAt, edgeOn, reduced) {
+        if (!s.active || !edgeOn || reduced) { t = V2.DURATION; return@LaunchedEffect }
+        t = 0f
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f); last = now
+                t += dt; phase += dt * 0.35f
+                ambient += (amb - ambient) * (1f - exp(-dt / 0.4f))
             }
-            if (e <= 0.01f) return@Canvas
-            val lv = liquid.level
-            // side light coming in from the edges, in the engine's colours where it touches
-            val cl = LiquidEngine.colorAt(liquid.phase, 0.05f); val cr = LiquidEngine.colorAt(liquid.phase, 0.95f)
-            val rl = w * (0.55f + 0.08f * lv)
-            val al = (0.30f + 0.18f * lv) * e
-            drawRect(Brush.radialGradient(listOf(cl.copy(alpha = al), cl.copy(alpha = al * 0.35f), Color.Transparent), Offset(-w * 0.05f, h * 0.8f), rl))
-            drawRect(Brush.radialGradient(listOf(cr.copy(alpha = al), cr.copy(alpha = al * 0.35f), Color.Transparent), Offset(w * 1.05f, h * 0.78f), rl))
-            // the dot texture, only inside the light; the arrival ripple runs out from the pill through it
-            val step = 8.dp.toPx(); val r = 1.3.dp.toPx()
-            val pc = Offset(w / 2f, h - (ISLAND_BOTTOM_DP + ISLAND_HEIGHT_DP / 2f).dp.toPx())
-            val ringR = ripple.value * kotlin.math.hypot(w, h) * 0.8f
-            val band = 70.dp.toPx(); val ringOn = 1f - ripple.value
-            dots.forEach { it.clear() }
-            val top = h * 0.45f
-            var y = top
-            while (y < h) {
-                var x = if (((y / step).toInt() and 1) == 1) step / 2f else 0f
-                while (x < w) {
-                    fun fall(cx: Float, cy: Float, rad: Float): Float {
-                        val d = kotlin.math.hypot(x - cx, y - cy) / rad; return if (d >= 1f) 0f else (1f - d) * (1f - d)
-                    }
-                    var k = maxOf(fall(-w * 0.05f, h * 0.8f, rl), fall(w * 1.05f, h * 0.78f, rl), fall(w / 2f, h * 1.1f, w * 0.75f)) * e
-                    if (ringOn > 0f) {
-                        val d = (kotlin.math.hypot(x - pc.x, y - pc.y) - ringR) / band
-                        k += kotlin.math.exp(-d * d) * ringOn * 0.9f
-                    }
-                    if (k > 0.08f) dots[(k * 5f).toInt().coerceIn(0, 4)].add(Offset(x, y))
-                    x += step
+            if (t > V2.DURATION && amb == 0f && ambient < 0.01f) { ambient = 0f; break }
+        }
+    }
+    LaunchedEffect(ambientTarget > 0f) {
+        // ambient can come back after the intro (thinking, speaking): restart the clock for it
+        if (ambientTarget > 0f && t >= V2.DURATION) {
+            var last = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.05f); last = now
+                    phase += dt * 0.35f; ambient += (amb - ambient) * (1f - exp(-dt / 0.4f))
                 }
-                y += step
-            }
-            for (b in 0 until 5) if (dots[b].isNotEmpty()) {
-                val col = lerp(Color(0xFF8D86E8), Color(0xFFBFD0FF), b / 4f)
-                drawPoints(dots[b], PointMode.Points, col, strokeWidth = r * (1.2f + b * 0.2f), cap = StrokeCap.Round, alpha = 0.18f + b * 0.12f)
+                if (amb == 0f && ambient < 0.01f) { ambient = 0f; break }
             }
         }
     }
+    val corner = remember(view) { screenCorner(view) }
+
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width; val h = size.height
+        val sh = shade.value
+        val pillY = h - (ISLAND_BOTTOM_DP + ISLAND_HEIGHT_DP / 2f).dp.toPx()
+        if (sh > 0.01f) {
+            drawRect(Color(0xFF16161B).copy(alpha = 0.22f * sh))
+            // the corners fade away, so the screen seems to lift
+            drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.40f * sh),
+                center = Offset(w / 2f, h * 0.55f), radius = kotlin.math.hypot(w, h) * 0.62f))
+            // a soft dark smoke around the pill, so it sits in its own pocket of shade
+            drawRect(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.34f * sh), Color.Transparent),
+                center = Offset(w / 2f, pillY), radius = w * 0.62f))
+        }
+        val f = fade.value
+        if (f > 0.005f && (t < V2.DURATION || ambient > 0.01f)) {
+            drawIntoCanvas { renderer.draw(it.nativeCanvas, w, h, density, corner.toFloat(), pillY, t, f, ambient, phase, lite) }
+        }
+    }
+}
+
+/** The display's corner radius (px). Android 12+ reports it; older phones get a typical rounded corner. */
+private fun screenCorner(v: android.view.View): Int {
+    val fallback = (22f * v.resources.displayMetrics.density).toInt()
+    if (android.os.Build.VERSION.SDK_INT < 31) return fallback
+    return runCatching { Corners.radius(v) }.getOrNull()?.takeIf { it > 0 } ?: fallback
+}
+
+/** API 31+ only (RoundedCorner doesn't exist on older Android, so it must never be loaded there). */
+@androidx.annotation.RequiresApi(31)
+private object Corners {
+    fun radius(v: android.view.View): Int =
+        v.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
 }

@@ -128,7 +128,7 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
                 }
                 Text(style.note, style = MaterialTheme.typography.bodySmall, color = Pal.dim, modifier = Modifier.padding(top = 6.dp))
                 Toggle("Edge light", "A soft light round the screen edge that shows what Nebula is doing. Never covers anything you can tap.", prefs.edgeLight) { prefs.edgeLight = it; tick++ }
-                Toggle("Lighter effects", "Simpler glass and light for older or slower phones. Saves battery; Nebula looks a little flatter.", prefs.lighterEffects) { prefs.lighterEffects = it; tick++ }
+                Toggle("Lighter effects (V2 Lite)", "Simpler glass, light and call-up pixels for older or slower phones. Saves battery; Nebula looks a little flatter.", prefs.lighterEffects) { prefs.lighterEffects = it; tick++ }
             }
         }
 
@@ -959,6 +959,13 @@ private fun IntelligenceGroup(prefs: NebulaPrefs) {
             style = MaterialTheme.typography.bodySmall, color = p.dim)
         KeyField("OpenAI API key", "Optional · from platform.openai.com · backup brain and images", hasOai, oai, { oai = it }) { prefs.openaiKey = oai; oai = ""; hasOai = prefs.openaiKey.isNotBlank() }
         KeyField("Groq API key", "Optional · from console.groq.com · steps in for understanding and documents if OpenAI fails (never Nebula's voice)", hasGrq, grq, { grq = it }) { prefs.groqKey = grq; grq = ""; hasGrq = prefs.groqKey.isNotBlank() }
+        Text("Language", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+        Text("Nebula listens and answers in this language, and won't switch if it mishears you.", style = MaterialTheme.typography.bodySmall, color = p.dim)
+        var lang by remember { mutableStateOf(prefs.voiceLanguage) }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Phone (${com.nebula.assistant.voice.Lang.name("")})", selected = lang.isBlank()) { lang = ""; prefs.voiceLanguage = "" }
+            if (java.util.Locale.getDefault().language != "en") Chip("English", selected = lang == "en") { lang = "en"; prefs.voiceLanguage = "en" }
+        }
         Text("Model choice", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("auto" to "Auto", "fast" to "Fast", "reasoning" to "Think").forEach { (k, l) -> Chip(l, selected = mode == k) { mode = k; prefs.intelMode = k } }

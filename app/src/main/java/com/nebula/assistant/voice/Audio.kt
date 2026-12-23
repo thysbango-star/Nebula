@@ -90,5 +90,7 @@ class Utterance(private val maxSeconds: Int = 15, private val waitSeconds: Int =
     }
 
     fun wav(): ByteArray = Audio.wav(buf, n)
+    /** Voice-isolated: cleaned audio and how much clear speech it holds. */
+    fun isolated(): VoiceIsolation.Result = VoiceIsolation.clean(buf, n, Audio.RATE)
     val seconds get() = n / Audio.RATE.toFloat()
 }

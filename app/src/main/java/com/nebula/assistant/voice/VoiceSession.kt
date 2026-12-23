@@ -87,14 +87,21 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                 Sounds.play(context, NebulaSound.LISTEN_END)
                 VoiceState.update { it.copy(phase = VoiceState.Phase.THINKING, level = 0f, followUp = false) }
                 Interrupt.state = if (fromInterrupt) Interrupt.State.PROCESSING_INTERRUPT else Interrupt.State.THINKING
-                var text = try { Hearing.transcribe(prefs, u.wav()) } catch (e: Exception) {
+                // Voice isolation: clean the audio, and don't send a cough, a mumble or the TV to be transcribed.
+                val iso = runCatching { u.isolated() }.getOrNull()
+                if (iso != null && !iso.quality.clear) {
+                    if (fromInterrupt) { clarify(); again = true; followUp = true; asked = true; continue }
+                    if (followUp) { quietEnd = true; break } else { fail("Sorry, I didn't catch that. Say it again?"); return }
+                }
+                val audio = iso?.takeIf { it.pcm.isNotEmpty() }?.let { Audio.wav(it.pcm, it.pcm.size) } ?: u.wav()
+                var text = try { Hearing.transcribe(prefs, audio) } catch (e: Exception) {
                     if (fromInterrupt) { clarify(); again = true; followUp = true; asked = true; continue }
                     fail(e.message ?: "I couldn't hear that."); return
                 }
                 val unclear = text.isBlank() || text.trim('.', ' ').isEmpty() || (fromInterrupt && text.trim(' ', '.', '!').lowercase() in WHISPER_NOISE)
                 if (unclear) {
                     if (fromInterrupt) { clarify(); again = true; followUp = true; asked = true; continue }
-                    fail("I didn't catch that."); return
+                    fail("Sorry, I didn't catch that. Say it again?"); return
                 }
                 // COIN endpointing: "Send an email to… uh" isn't finished. Keep listening and join the two halves.
                 if (!fromInterrupt && com.nebula.assistant.rovian.Coin.unfinished(text)) {
@@ -102,7 +109,7 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                     val more = record(4)
                     if (more != null && !more.empty) {
                         VoiceState.update { it.copy(phase = VoiceState.Phase.THINKING, level = 0f) }
-                        val rest = runCatching { Hearing.transcribe(prefs, more.wav()) }.getOrDefault("")
+                        val rest = runCatching { Hearing.transcribe(prefs, more.isolated().pcm.let { if (it.isEmpty()) more.wav() else Audio.wav(it, it.size) }) }.getOrDefault("")
                         if (rest.isNotBlank()) text = text.trim() + " " + rest.trim()
                     }
                     VoiceState.update { it.copy(phase = VoiceState.Phase.THINKING, level = 0f) }
@@ -212,6 +219,7 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Audio.RATE, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT, maxOf(min, Audio.RATE / 2))
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return@withContext null.also { fail("The microphone is busy.") } }
+        val fx = VoiceIsolation.attach(rec)
         val u = Utterance(waitSeconds = waitSeconds + ignoreMs / 1000)
         val startedAt = System.currentTimeMillis()
         val chunk = ShortArray(Audio.RATE / 20) // 50 ms
@@ -225,7 +233,7 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                 if (System.currentTimeMillis() - startedAt < ignoreMs) { u.preroll(chunk, n); continue }
                 if (u.push(chunk, n)) break
             }
-        } finally { runCatching { rec.stop() }; rec.release() }
+        } finally { runCatching { rec.stop() }; fx.close(); rec.release() }
         if (stopRequested) null else u
     }
 

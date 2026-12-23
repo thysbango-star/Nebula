@@ -218,6 +218,7 @@ Before sending a message or calling, say exactly what you'll send and to whom; t
 After a tool runs, say the real result briefly. Never claim something happened if the tool said it didn't.
 ${if (mem.isNotBlank()) "Things the user asked you to remember:\n$mem" else ""}
 ${com.nebula.assistant.rovian.Cox.RULES.trim()}
+${com.nebula.assistant.voice.Lang.rule(p.voiceLanguage)}
 - This is a live call that can run for a while: when "this", "here", the app on screen, battery, music or the next meeting matters, call phone_context first for a fresh reading.
 ${app?.let { runCatching { com.nebula.assistant.rovian.Cox.block(it) }.getOrNull() } ?: ""}
 ${Coin.STYLE}
@@ -225,9 +226,10 @@ ${Coin.VOICE}""".trim()
         val setup = JSONObject()
             .put("model", "models/${p.liveModel}")
             .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
-                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", p.liveVoice)))))
+                .put("speechConfig", JSONObject().put("languageCode", com.nebula.assistant.voice.Lang.liveCode(p.voiceLanguage))
+                    .put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", p.liveVoice)))))
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
-            .put("inputAudioTranscription", JSONObject())
+            .put("inputAudioTranscription", JSONObject().put("languageCodes", JSONArray().put(com.nebula.assistant.voice.Lang.liveCode(p.voiceLanguage))))
             .put("outputAudioTranscription", JSONObject())
             .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
             .put("sessionResumption", JSONObject().apply { handle?.let { put("handle", it) } })
@@ -341,6 +343,9 @@ ${Coin.VOICE}""".trim()
             if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) { fail("the microphone is busy"); return@launch }
             val aec = if (AcousticEchoCanceler.isAvailable()) runCatching { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
             val ns = if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+            // voice isolation at the mic: gain control, and on Android 10+ the mic pointed at the speaker with a narrower pickup
+            val agc = if (android.media.audiofx.AutomaticGainControl.isAvailable()) runCatching { android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+            if (android.os.Build.VERSION.SDK_INT >= 29) runCatching { rec.setPreferredMicrophoneDirection(1); rec.setPreferredMicrophoneFieldDimension(0.4f) }
             val buf = ShortArray(rate / 10)
             val bytes = ByteArray(buf.size * 2)
             rec.startRecording()
@@ -369,7 +374,7 @@ ${Coin.VOICE}""".trim()
                     ws?.send(JSONObject().put("realtimeInput", JSONObject().put("audio", JSONObject().put("mimeType", "audio/pcm;rate=16000")
                         .put("data", Base64.encodeToString(bytes, 0, n * 2, Base64.NO_WRAP)))).toString())
                 }
-            } finally { runCatching { rec.stop() }; rec.release(); aec?.release(); ns?.release() }
+            } finally { runCatching { rec.stop() }; rec.release(); aec?.release(); ns?.release(); agc?.release() }
         }
     }
 
