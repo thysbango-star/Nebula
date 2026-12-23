@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.nebula.assistant"
-        minSdk = 29          // Android 10+
+        minSdk = 26          // Android 8+ (newer features switch on where the phone has them)
         targetSdk = 35
         // Cloud builds number themselves so each new APK installs over the last one.
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
@@ -33,6 +33,17 @@ android {
                 keyAlias = "nebula"
                 keyPassword = System.getenv("NEBULA_KEY_PASSWORD")
             }
+        }
+    }
+
+    // API check (-PapiCheck): lists every call to an Android API newer than minSdk that isn't guarded.
+    if (project.hasProperty("apiCheck")) {
+        lint {
+            checkOnly += setOf("NewApi", "InlinedApi")
+            abortOnError = false
+            textReport = true
+            textOutput = file("stdout")
+            checkDependencies = false
         }
     }
 

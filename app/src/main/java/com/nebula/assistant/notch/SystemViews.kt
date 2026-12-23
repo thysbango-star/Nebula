@@ -298,7 +298,10 @@ private fun phaseLabel(s: VoiceState.Session) = when (s.phase) {
 @Composable
 internal fun CallView(call: NotchBus.Call) {
     val ctx = LocalContext.current
-    val end = { call.decline?.let { runCatching { it.send() } } ?: runCatching { @Suppress("DEPRECATION", "MissingPermission") ctx.getSystemService(TelecomManager::class.java).endCall() }; Unit }
+    // Hanging up through Android needs Android 9+; older phones use the notification's own Decline.
+    val end = { call.decline?.let { runCatching { it.send() } } ?: runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= 28) @Suppress("DEPRECATION", "MissingPermission") ctx.getSystemService(TelecomManager::class.java).endCall()
+    }; Unit }
     val inf = rememberInfiniteTransition(label = "ring")
     val ripple by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "r")
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
