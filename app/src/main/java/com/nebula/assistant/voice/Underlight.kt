@@ -148,7 +148,8 @@ internal class UnderlightRenderer {
 
     fun draw(c: Canvas, w: Float, h: Float, radius: Float, dp: Float, st: UnderlightState, glass: Float, lite: Boolean, alpha: Float) {
         val r = min(radius, h / 2f)
-        if (w != this.w || h != this.h) { this.w = w; this.h = h; sizeShaders(w, h); key = 0L }
+        val ref = min(h, 84f * dp)   // the light's depth is set by a capsule's height, never by a tall panel's
+        if (w != this.w || h != this.h) { this.w = w; this.h = h; sizeShaders(w, h, ref); key = 0L }
         colourShaders(w, st)
         rect.set(0f, 0f, w, h)
         path.reset(); path.addRoundRect(rect, r, r, Path.Direction.CW)
@@ -171,14 +172,14 @@ internal class UnderlightRenderer {
             // nested strokes of the outline: wide and faint → narrow and strong = a soft falloff that bends with the curve
             val layers = if (lite) LITE else FULL
             for (k in layers.indices step 2) {
-                beam.strokeWidth = h * layers[k]
+                beam.strokeWidth = ref * layers[k]
                 beam.alpha = (255 * (layers[k + 1] * i).coerceIn(0f, 1f)).toInt()
                 c.drawPath(path, beam)
             }
             // a pool of light along the bottom, drifting slowly so the brightest point travels
             if (!lite) {
                 val px = w * (0.5f + 0.32f * kotlin.math.sin(st.phase * 2.1f))
-                m.setScale(1f, 0.55f, 0f, 0f); m.postTranslate(px, h * 1.02f)
+                m.setScale(1f, 0.55f * ref / w * 2.2f, 0f, 0f); m.postTranslate(px, h + ref * 0.02f)
                 // reuse: pool shader is unit radial scaled by the matrix
                 poolShader.setLocalMatrix(m.apply { preScale(w * 0.5f, w * 0.5f) })
                 pool.shader = poolShader
@@ -213,11 +214,13 @@ internal class UnderlightRenderer {
     private var poolShader = RadialGradient(0f, 0f, 1f, intArrayOf(0xCCFFFFFF.toInt(), 0x40FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
     private val glossShader = RadialGradient(0f, 0f, 1f, intArrayOf(0x1AFFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
 
-    private fun sizeShaders(w: Float, h: Float) {
+    private fun sizeShaders(w: Float, h: Float, ref: Float) {
         body.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(0xF20A0B10.toInt(), 0xF20D0E15.toInt(), 0xF5141621.toInt()), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
         rim.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(0x38FFFFFF, 0x0AFFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.3f, 0.6f), Shader.TileMode.CLAMP)
         // upward fade: the light is strongest at the lower edge and gone by ~30% of the height
-        mask.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(0x00000000, 0x00000000, 0x80000000.toInt(), 0xFF000000.toInt()), floatArrayOf(0f, 0.16f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        // the light reaches up about 85% of a capsule's height from the bottom edge, then it's gone
+        val top = (h - ref * 0.85f).coerceAtLeast(0f)
+        mask.shader = LinearGradient(0f, top, 0f, h, intArrayOf(0x00000000, 0x30000000, 0x90000000.toInt(), 0xFF000000.toInt()), floatArrayOf(0f, 0.25f, 0.62f, 1f), Shader.TileMode.CLAMP)
     }
 
     /** Rebuilds the flow shaders only when the colours have really changed (quantised), so steady states allocate nothing. */
@@ -238,7 +241,7 @@ internal class UnderlightRenderer {
     private companion object {
         // stroke width (× height), alpha
         // many thin steps, so the falloff reads as one smooth glow rather than rings
-        val FULL = floatArrayOf(1.40f, 0.14f, 1.10f, 0.15f, 0.86f, 0.17f, 0.66f, 0.19f, 0.50f, 0.22f, 0.36f, 0.26f, 0.24f, 0.32f, 0.14f, 0.40f, 0.07f, 0.50f)
+        val FULL = FloatArray(32).also { a -> for (n in 0 until 16) { val u = n / 15f; a[n * 2] = 1.5f * (1f - u) * (1f - u) + 0.05f; a[n * 2 + 1] = 0.065f + 0.075f * u } }
         val LITE = floatArrayOf(1.0f, 0.32f, 0.5f, 0.42f, 0.18f, 0.6f)
     }
 }
