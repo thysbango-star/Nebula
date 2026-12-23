@@ -10,6 +10,7 @@ on:
     paths:
       - 'app/**'
       - '.github/workflows/api26.yml'
+      - '.github/api26-test.sh'
   workflow_dispatch:
 
 permissions:
