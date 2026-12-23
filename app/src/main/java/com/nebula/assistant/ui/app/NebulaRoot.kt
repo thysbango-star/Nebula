@@ -169,10 +169,25 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
         var was by remember { mutableStateOf(false) }
         LaunchedEffect(thinking) { if (was && !thinking) landed++; was = thinking }
         ThinkingBloom(active = thinking || creating, warm = creating, landed = landed)
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        val tablet = isTabletLayout()
+        var side by rememberSaveable { mutableStateOf(true) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalTablet provides tablet) {
+        Row(Modifier.fillMaxSize()) {
+        // Tablet: the sidebar stays open beside the chat (the menu button shows/hides it).
+        if (tablet) AnimatedVisibility(side,
+            enter = androidx.compose.animation.expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 380f)) + fadeIn(tween(220)),
+            exit = androidx.compose.animation.shrinkHorizontally(tween(240)) + fadeOut(tween(160))) {
+            TabletSidebar(prefs.userName, conversations.filter { it.messages.isNotEmpty() }, convId, tasks, files,
+                onPick = { convId = it; overlay = "" }, onDelete = { Store.deleteConversation(it); if (convId == it) convId = null },
+                onNew = { convId = null; overlay = "" }, onGo = { overlay = it },
+                onNotebook = { notebookId = it; overlay = "notebooks" }, onAccount = { overlay = "settings" })
+        }
+        Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
             val livePhase by com.nebula.assistant.live.Live.phase.collectAsState()
             val liveOn = livePhase == com.nebula.assistant.live.Live.Phase.LIVE || livePhase == com.nebula.assistant.live.Live.Phase.RECONNECTING
-            Header(prefs.userName, mode, inThread, liveOn, onLive = { overlay = "live" }, onMode = { mode = it; prefs.intelMode = it }, onMenu = { overlay = "drawer" }, onNew = { convId = null },
+            if (tablet) TabletHeader(mode, liveOn, tasks.count { it.status == TaskStatus.REQUIRES_INPUT }, onMenu = { side = !side },
+                onMode = { mode = it; prefs.intelMode = it }, onLive = { overlay = "live" }, onNew = { convId = null })
+            else Header(prefs.userName, mode, inThread, liveOn, onLive = { overlay = "live" }, onMode = { mode = it; prefs.intelMode = it }, onMenu = { overlay = "drawer" }, onNew = { convId = null },
                 badge = tasks.count { it.status == TaskStatus.REQUIRES_INPUT }, onGo = { overlay = it })
             SupportBanners()
             ActivityBar(convId, host.openFile)
@@ -184,6 +199,8 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
                     hasKey || prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank(),
                     prefs.userName, chatActions) { overlay = "settings" }
             }
+        }
+        }
         }
 
         Sheet(overlay == "drawer", fromLeft = true) {

@@ -10,6 +10,7 @@ on:
       - 'app/src/main/java/com/nebula/assistant/voice/**'
       - 'app/src/test/java/com/nebula/assistant/voice/**'
       - 'app/src/main/java/com/nebula/assistant/ui/app/**'
+      - 'app/src/main/java/com/nebula/assistant/iridium/**'
       - '.github/workflows/presence-film.yml'
   workflow_dispatch:
 
@@ -41,7 +42,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.nebula.assistant.voice.PresenceFilm' -Pfilm -Pffmpeg="$(which ffmpeg)" 2>&1 | tee film.log
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.nebula.assistant.voice.PresenceFilm' --tests 'com.nebula.assistant.voice.TabletStills' -Pfilm -Pffmpeg="$(which ffmpeg)" 2>&1 | tee film.log
           ls -la build/presence-film | head -20
 
       - name: Save log
@@ -55,7 +56,7 @@ jobs:
 
       - name: Publish to the presence-film branch
         run: |
-          mkdir /tmp/film && cp build/presence-film/presence.mp4 build/presence-film/still-*.png /tmp/film/
+          mkdir /tmp/film && cp build/presence-film/presence.mp4 build/presence-film/still-*.png /tmp/film/ && (cp build/tablet-stills/tablet-*.png /tmp/film/ || true)
           cd /tmp/film
           git init -q -b presence-film
           git config user.name "Nebula CI"; git config user.email "ci@nebula.local"

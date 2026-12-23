@@ -64,6 +64,8 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
     private var view: ComposeView? = null
     private var lp: WindowManager.LayoutParams? = null
     private var glowView: ComposeView? = null
+    private var iriView: ComposeView? = null
+    private val hideIri = Runnable { iriView?.visibility = View.GONE }
     private var liveView: ComposeView? = null
     private var callView: ComposeView? = null
     private val hideCall = Runnable { callView?.visibility = View.GONE }
@@ -143,6 +145,11 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         val gp = fullScreen(false).apply { title = "Nebula Glow" }
         glowView = compose { GlowOverlay() }.also { v -> v.visibility = View.GONE; glowLp = gp; runCatching { wm.addView(v, gp) } }
         if (Build.VERSION.SDK_INT >= 31) runCatching { wm.addCrossWindowBlurEnabledListener(service.mainExecutor, blurListener) }
+        val ip = fullScreen(false).apply { title = "Nebula Iridium" }
+        iriView = compose { com.nebula.assistant.iridium.IridiumOverlay() }.also { v -> v.visibility = View.GONE; runCatching { wm.addView(v, ip) } }
+        com.nebula.assistant.iridium.Iridium.onShow = { on ->
+            main.post { main.removeCallbacks(hideIri); if (on) iriView?.visibility = View.VISIBLE else main.postDelayed(hideIri, 600) }
+        }
         val kp = fullScreen(false).apply { title = "R3cket points" }
         clickView = compose { ClickerOverlay(service) }.also { v -> v.visibility = View.GONE; clickLp = kp; runCatching { wm.addView(v, kp) } }
         // Nebula Live minimised: a floating bar near the bottom, above other apps (touchable, sized to itself).
@@ -311,8 +318,9 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         runCatching { service.getSharedPreferences("nebula", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefListener) }
         if (Build.VERSION.SDK_INT >= 31) runCatching { wm.removeCrossWindowBlurEnabledListener(blurListener) }
         blurAnim?.cancel(); glowBlurOn = false; com.nebula.assistant.voice.Glass.blur.value = false
-        listOfNotNull(view, glowView, clickView, liveView, callView).forEach { runCatching { wm.removeView(it) } }
-        view = null; glowView = null; clickView = null; liveView = null; callView = null; lp = null
+        com.nebula.assistant.iridium.Iridium.onShow = null
+        listOfNotNull(view, glowView, iriView, clickView, liveView, callView).forEach { runCatching { wm.removeView(it) } }
+        view = null; glowView = null; iriView = null; clickView = null; liveView = null; callView = null; lp = null
         owner.stop()
     }
 

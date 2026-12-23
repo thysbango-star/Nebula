@@ -88,6 +88,8 @@ class TaskEngine private constructor(private val context: Context) {
     /** New request from the user. Returns when Nebula has answered or needs input. */
     /** Conversations whose latest turn was spoken (voice mode): Nebula answers those in its spoken style. */
     private val spoken = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Course changes the user gave mid-task (Iridium), read at the start of the next step. */
+    private val steers = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedQueue<String>>()
 
     fun submit(conversationId: String, text: String, fileIds: List<String> = emptyList(), voice: Boolean = false): CompletableDeferred<Result> {
         if (voice) spoken.add(conversationId) else spoken.remove(conversationId)
@@ -99,6 +101,14 @@ class TaskEngine private constructor(private val context: Context) {
             val choice = matchAnswer(waiting.input, text)
             if (choice != null) return answer(waiting.id, choice, done, echo = false)
         }
+        // Iridium: while Nebula is working the screen, a new message changes course instead of starting over.
+        val live = jobs[conversationId]?.isActive == true && com.nebula.assistant.iridium.Iridium.state.value.active
+        if (live && !STOP_WORDS.containsMatchIn(text.trim())) {
+            steers.getOrPut(conversationId) { java.util.concurrent.ConcurrentLinkedQueue() }.add(text)
+            com.nebula.assistant.iridium.Iridium.steered(text)
+            return done.also { it.complete(Result("Okay, changing that.", null, null, false)) }
+        }
+        com.nebula.assistant.iridium.Iridium.request(text)
         jobs[conversationId]?.cancel()
         jobs[conversationId] = scope.launch {
             // A hard limit, so Nebula never thinks for minutes: a minute for voice, a few for chat tasks.
@@ -107,6 +117,7 @@ class TaskEngine private constructor(private val context: Context) {
                 try { kotlinx.coroutines.withTimeout(limit) { handle(conversationId, text) } }
                 catch (e: kotlinx.coroutines.TimeoutCancellationException) { fail(conversationId, null, com.nebula.assistant.rovian.Stream.Failed(408, "turn limit")) }
                 catch (e: Exception) { fail(conversationId, null, e) }
+                finally { com.nebula.assistant.iridium.Iridium.end(); steers.remove(conversationId) }
             }
             done.complete(r)
         }
@@ -121,7 +132,7 @@ class TaskEngine private constructor(private val context: Context) {
         Store.updateTask(taskId) { it.copy(status = TaskStatus.IN_PROGRESS, input = null,
             steps = it.steps.map { s -> if (s.status == StepStatus.WAITING) s.copy(status = StepStatus.DONE, detail = "You chose: ${choices.joinToString()}", verified = true) else s }) }
         jobs[task.conversationId] = scope.launch {
-            val r = awake { try { resume(task, input, choices) } catch (e: Exception) { fail(task.conversationId, taskId, e) } }
+            val r = awake { try { resume(task, input, choices) } catch (e: Exception) { fail(task.conversationId, taskId, e) } finally { com.nebula.assistant.iridium.Iridium.end() } }
             done.complete(r)
         }
         return done
@@ -130,6 +141,7 @@ class TaskEngine private constructor(private val context: Context) {
     fun cancel(taskId: String) {
         val t = Store.task(taskId) ?: return
         jobs[t.conversationId]?.cancel()
+        com.nebula.assistant.iridium.Iridium.end()
         File(pausedDir, "$taskId.json").delete()
         Store.updateTask(taskId) { it.copy(status = TaskStatus.CANCELLED, input = null, summary = it.summary.ifBlank { "Cancelled." }) }
         setActivity(t.conversationId, null)
@@ -137,6 +149,7 @@ class TaskEngine private constructor(private val context: Context) {
 
     fun stop(conversationId: String) {
         jobs[conversationId]?.cancel()
+        com.nebula.assistant.iridium.Iridium.end()
         com.nebula.assistant.rovian.Coin.draft(conversationId, null)
         com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.INTERRUPTED)
         Store.tasks.value.filter { it.conversationId == conversationId && it.status == TaskStatus.IN_PROGRESS }.forEach {
@@ -200,6 +213,13 @@ class TaskEngine private constructor(private val context: Context) {
         tools.conversationId = run.conversationId
         while (run.turns < MAX_TURNS) {
             run.turns++
+            steers[run.conversationId]?.let { q ->
+                while (true) {
+                    val c = q.poll() ?: break
+                    run.messages.put(JSONObject().put("role", "user").put("content",
+                        "[Change of course while you work — keep what's already done that still fits, adjust the rest, and carry on without asking again]: $c"))
+                }
+            }
             setActivity(run.conversationId, if (run.turns == 1) "Thinking…" else "Working on it…")
             com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.THINKING)
             compact(run.messages)
@@ -566,6 +586,7 @@ ${if (voice) com.nebula.assistant.rovian.Coin.VOICE else ""}
 
     companion object {
         private const val MAX_TURNS = 45
+        private val STOP_WORDS = Regex("^(stop|cancel|nevermind|never mind|abort|quit)[.! ]*$", RegexOption.IGNORE_CASE)
         @Volatile private var instance: TaskEngine? = null
         fun get(context: Context): TaskEngine = instance ?: synchronized(this) {
             instance ?: TaskEngine(context.applicationContext).also { instance = it }

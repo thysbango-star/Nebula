@@ -181,16 +181,18 @@ fun ChatScreen(
         }
     }
     val empty = messages.isEmpty() && live.draft == null && live.activity == null && live.images.isEmpty()
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+    val tablet = LocalTablet.current
+    Column(Modifier.fillMaxSize().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f).fillMaxWidth().then(if (tablet) Modifier.widthIn(max = 780.dp) else Modifier)) {
             AnimatedContent(empty,
                 transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(220)) }, label = "chat") { empty ->
-                if (empty) Home(hasKey, name, live.coin, onSetup, actions, onPrefill = { draft = it })
+                if (empty && tablet) TabletHome(hasKey, onSetup, onPrefill = { draft = it })
+                else if (empty) Home(hasKey, name, live.coin, onSetup, actions, onPrefill = { draft = it })
                 else Thread(messages, tasks, files, live, actions)
             }
         }
         // Like Gemini: on the home screen, a Chat / Task switch sits just above the composer.
-        AnimatedVisibility(empty, enter = fadeIn(tween(220)), exit = fadeOut(tween(150))) {
+        AnimatedVisibility(empty && !tablet, enter = fadeIn(tween(220)), exit = fadeOut(tween(150))) {
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.Center) {
                 listOf(false to "Chat", true to "Task").forEach { (m, l) ->
                     val on = taskMode == m
@@ -202,7 +204,7 @@ fun ChatScreen(
             }
         }
         Composer(draft, { draft = it }, send, attached, busy, live.coin, actions, taskMode,
-            Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp).navigationBarsPadding())
+            Modifier.then(if (tablet) Modifier.widthIn(max = 780.dp) else Modifier).padding(horizontal = 24.dp).padding(bottom = 12.dp).navigationBarsPadding())
     }
 }
 
@@ -384,6 +386,7 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
             }
         }
     }
+    val tablet = LocalTablet.current
     Column(modifier.fillMaxWidth()) {
         AnimatedVisibility(menu, enter = fadeIn() + expandVertically(spring(dampingRatio = 0.8f)), exit = fadeOut() + shrinkVertically()) {
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(30.dp)).background(GSurface)
@@ -405,12 +408,12 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
             }
         }
         // Gemini's composer: a dark capsule — + , "Ask Nebula", the mic, and a blue Live button (send when there's text, stop while busy).
-        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).clip(RoundedCornerShape(38.dp)).background(GSurface)
+        Row(Modifier.fillMaxWidth().heightIn(min = if (tablet) 64.dp else 76.dp).clip(RoundedCornerShape(38.dp)).background(if (tablet) Color(0xFF242424) else GSurface)
             .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (menu) Icons.Rounded.Close else Icons.Rounded.Add, "Add", tint = Color.White,
                 modifier = Modifier.size(48.dp).clip(CircleShape).pressable({ menu = !menu }).padding(10.dp))
             Box(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp)) {
-                if (value.isEmpty()) Text(if (taskMode) "Give Nebula a task" else "Ask Nebula", color = GHint, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 20.sp))
+                if (value.isEmpty()) Text(if (taskMode) "Give Nebula a task" else "Ask Nebula", color = GHint, style = MaterialTheme.typography.bodyLarge.copy(fontSize = if (tablet) 18.sp else 20.sp))
                 BasicTextField(value, onChange, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontSize = 18.sp),
                     cursorBrush = SolidColor(GSend), maxLines = 6, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
@@ -425,7 +428,7 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
                     }
                     1 -> Icon(Icons.Rounded.ArrowUpward, "Send", tint = Color.White, modifier = Modifier.size(52.dp).clip(CircleShape).background(GSend).pressable(onSend).padding(14.dp))
                     else -> Icon(Icons.Rounded.GraphicEq, "Nebula Live", tint = Color.White,
-                        modifier = Modifier.size(52.dp).clip(CircleShape).background(GBlue).pressable({ a.live("voice") }).padding(14.dp))
+                        modifier = Modifier.size(if (tablet) 46.dp else 52.dp).clip(CircleShape).background(if (tablet) TBlue else GBlue).pressable({ a.live("voice") }).padding(if (tablet) 12.dp else 14.dp))
                 }
             }
         }

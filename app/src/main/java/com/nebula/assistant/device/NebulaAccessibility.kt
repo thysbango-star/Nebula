@@ -208,6 +208,7 @@ class NebulaAccessibility : AccessibilityService() {
     suspend fun tap(target: String): ActionResult {
         val before = snapshot()
         val e = find(target) ?: return ActionResult(false, false, "I couldn't find “$target” on screen.")
+        com.nebula.assistant.iridium.Iridium.glide(e.bounds, com.nebula.assistant.iridium.Iridium.Kind.TAP, e.text.ifBlank { e.role })
         var node: AccessibilityNodeInfo? = e.node
         var clicked = false
         while (node != null && !clicked) {
@@ -215,6 +216,7 @@ class NebulaAccessibility : AccessibilityService() {
             if (!clicked) node = node.parent
         }
         if (!clicked) clicked = gestureTap(e.bounds.exactCenterX(), e.bounds.exactCenterY())
+        if (clicked) com.nebula.assistant.iridium.Iridium.tapped()
         if (!clicked) return ActionResult(false, false, "Tapping “${e.text.ifBlank { e.role }}” didn't work.")
         val changed = waitForChange(before.signature, 2500)
         return ActionResult(true, changed,
@@ -227,6 +229,8 @@ class NebulaAccessibility : AccessibilityService() {
             ?: last?.elements?.firstOrNull { it.editable && it.node.isFocused }
             ?: last?.elements?.firstOrNull { it.editable }
             ?: return ActionResult(false, false, "There's no text field on screen to type into.")
+        com.nebula.assistant.iridium.Iridium.glide(e.bounds, com.nebula.assistant.iridium.Iridium.Kind.TYPE, e.text.ifBlank { e.role })
+        com.nebula.assistant.iridium.Iridium.typing(text)
         if (!e.node.isFocused) e.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         val ok = e.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
@@ -250,8 +254,10 @@ class NebulaAccessibility : AccessibilityService() {
     suspend fun scroll(direction: String, target: String?): ActionResult {
         val before = snapshot()
         val forward = direction.lowercase() in setOf("down", "forward", "right", "next", "more")
-        val node = target?.let { find(it)?.node }
-            ?: before.elements.filter { it.scrollable }.maxByOrNull { it.bounds.width() * it.bounds.height() }?.node
+        val el = target?.let { find(it) }
+            ?: before.elements.filter { it.scrollable }.maxByOrNull { it.bounds.width() * it.bounds.height() }
+        val node = el?.node
+        el?.let { com.nebula.assistant.iridium.Iridium.glide(it.bounds, com.nebula.assistant.iridium.Iridium.Kind.SCROLL, it.text.ifBlank { it.role }) }
         var done = node?.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) ?: false
         if (!done) {
             val dm = resources.displayMetrics

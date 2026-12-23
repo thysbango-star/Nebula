@@ -105,6 +105,7 @@ class PresenceFilm {
                             CallIsland(onPlus = {}, onLive = {}, liveReady = true)
                         }
                     }
+                    "iridium" -> { HomeScreen(); com.nebula.assistant.iridium.IridiumOverlay() }
                     else -> AppScene(scene)
                 }
                 Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xCC0B0B0F)).padding(horizontal = 18.dp, vertical = 10.dp)) {
@@ -144,6 +145,25 @@ class PresenceFilm {
         thinking = false
         scene = "drawer"
         hold(1.2, "Sidebar"); snap("drawer")
+        iridium()
+    }
+
+    /** Iridium: Nebula working the screen — the pill, the cursor gliding before each action, a change of course. */
+    private fun iridium() {
+        val I = com.nebula.assistant.iridium.Iridium
+        section = "Iridium (out of app)"; scene = "iridium"
+        var st = com.nebula.assistant.iridium.Iridium.State(active = true, command = "Find jazz nights this Friday")
+        I.preview(st); hold(0.7, "You ask — the pill shows what Nebula is doing"); snap("iri-1")
+        st = st.copy(aim = com.nebula.assistant.iridium.Iridium.Aim(130f, 610f, android.graphics.Rect(70, 560, 714, 660),
+            com.nebula.assistant.iridium.Iridium.Kind.TYPE, "Search", 1), step = "Typing “jazz nights Friday”")
+        I.preview(st); hold(0.3, "The cursor glides to the field first"); snap("iri-2a"); hold(0.5); snap("iri-2")
+        st = st.copy(aim = com.nebula.assistant.iridium.Iridium.Aim(637f, 745f, android.graphics.Rect(560, 700, 714, 790),
+            com.nebula.assistant.iridium.Iridium.Kind.TAP, "Search", 2), step = "Tapping “Search”")
+        I.preview(st); hold(0.6, "…then to the button, and taps"); st = st.copy(taps = 1); I.preview(st); hold(0.12); snap("iri-3")
+        hold(0.5)
+        st = st.copy(steer = "Actually, make it Saturday", command = "Actually, make it Saturday", step = "Changing course…")
+        I.preview(st); hold(0.8, "Say something mid-task: it changes course"); snap("iri-4")
+        I.preview(st.copy(active = false)); hold(0.6, "Done: Iridium fades away")
     }
 
     private fun snap(name: String) {
