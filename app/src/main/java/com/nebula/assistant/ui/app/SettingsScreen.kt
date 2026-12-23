@@ -128,6 +128,7 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
                 }
                 Text(style.note, style = MaterialTheme.typography.bodySmall, color = Pal.dim, modifier = Modifier.padding(top = 6.dp))
                 Toggle("Edge light", "A soft light round the screen edge that shows what Nebula is doing. Never covers anything you can tap.", prefs.edgeLight) { prefs.edgeLight = it; tick++ }
+                Toggle("Lighter effects", "Simpler glass and light for older or slower phones. Saves battery; Nebula looks a little flatter.", prefs.lighterEffects) { prefs.lighterEffects = it; tick++ }
             }
         }
 
@@ -949,6 +950,11 @@ private fun IntelligenceGroup(prefs: NebulaPrefs) {
     var voice by remember { mutableStateOf(prefs.liveVoice) }
     var liveModel by remember { mutableStateOf(prefs.liveModel) }
     Group("Rovian Intelligence 26.4", listOfNotNull("Gemini".takeIf { hasGem }, "OpenAI".takeIf { hasOai }, "Groq".takeIf { hasGrq }).joinToString(" · ").ifBlank { "No keys" }, p.dim) {
+        Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            RovianMark(44.dp)
+            Spacer(Modifier.width(12.dp))
+            Text("Nebula's intelligence, by Rovian. Tap the mark to play it again.", style = MaterialTheme.typography.bodySmall, color = p.dim)
+        }
         Text("Gemini does everything: chat, thinking, vision, hearing, Nebula's voice, Live and images. OpenAI is optional: it steps in if Gemini can't answer, and makes OpenAI images.",
             style = MaterialTheme.typography.bodySmall, color = p.dim)
         KeyField("OpenAI API key", "Optional · from platform.openai.com · backup brain and images", hasOai, oai, { oai = it }) { prefs.openaiKey = oai; oai = ""; hasOai = prefs.openaiKey.isNotBlank() }

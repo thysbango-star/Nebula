@@ -4,6 +4,7 @@ import android.content.Context
 
 /** Small settings store. */
 class NebulaPrefs(context: Context) {
+    private val appCtx = context.applicationContext
     private val sp = context.applicationContext.getSharedPreferences("nebula", Context.MODE_PRIVATE)
 
     var wakeEnabled: Boolean
@@ -120,6 +121,10 @@ class NebulaPrefs(context: Context) {
 
     // Nebula Notch
     var notchEnabled: Boolean get() = bool("notch_enabled", true); set(v) = setBool("notch_enabled", v)
+    /** Lighter glass and light (fewer layers, no reflections). On by default on Android 8–9 and low-memory phones. */
+    var lighterEffects: Boolean
+        get() = if (sp.contains("lighter_effects")) sp.getBoolean("lighter_effects", false) else com.nebula.assistant.voice.Underlight.defaultLite(appCtx)
+        set(v) { sp.edit().putBoolean("lighter_effects", v).apply() }
     var notchMusic: Boolean get() = bool("notch_music", true); set(v) = setBool("notch_music", v)
     var notchCalls: Boolean get() = bool("notch_calls", true); set(v) = setBool("notch_calls", v)
     var notchMessages: Boolean get() = bool("notch_messages", true); set(v) = setBool("notch_messages", v)

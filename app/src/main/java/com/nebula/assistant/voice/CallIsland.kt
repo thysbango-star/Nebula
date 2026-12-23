@@ -180,6 +180,17 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
         else -> LiquidEngine.Mood.IDLE
     }
     val liquid = rememberLiquid(liquidMood, s.level, fill = 0.22f + 0.12f * s.level)
+    // The underlight: the light inside the pill's lower edge, by state.
+    val tone = when {
+        s.phase == VoiceState.Phase.ERROR -> Underlight.Error
+        presence == Presence.ACTIVATION || presence == Presence.LISTENING -> Underlight.Listening
+        presence == Presence.PROCESSING -> Underlight.Thinking
+        presence == Presence.RESPONDING && s.phase == VoiceState.Phase.SPEAKING -> Underlight.Speaking
+        else -> Underlight.Idle
+    }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val under = rememberUnderlight(tone, s.level, reduced)
+    val lite = remember { com.nebula.assistant.data.NebulaPrefs(ctx).lighterEffects }
     val glowAmt by animateFloatAsState(when (liquidMood) { LiquidEngine.Mood.IDLE -> 0.25f; LiquidEngine.Mood.THINKING -> 0.75f; else -> 1f } *
         (if (presence == Presence.COMPACT) 0.5f else 1f), tween(450), label = "glow")
     val density = LocalDensity.current
@@ -197,11 +208,11 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
         val sheet by animateFloatAsState(if (actions) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 420f), label = "sheet")
         Box(contentAlignment = Alignment.BottomCenter) {
         // the engine's light spilling out beneath and around the pill
-        LiquidSurface(liquid, Modifier.width(width * (0.58f + 0.42f * e) * 0.92f).height(band)
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !lite) LiquidSurface(liquid, Modifier.width(width * (0.58f + 0.42f * e) * 0.92f).height(band)
             .graphicsLayer { translationY = drag.value + 12.dp.toPx() + (1f - e) * 26.dp.toPx(); alpha = shown * e }
             .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier),
             alpha = 0.75f * glowAmt * (1f - sheet), grain = 0f)
-        NightPill(corner, lift = sheet, modifier = Modifier
+        NightPill(corner, lift = sheet, light = under, lite = lite, modifier = Modifier
             .graphicsLayer {
                 alpha = shown * (e * 2.2f).coerceAtMost(1f)
                 translationY = drag.value + (1f - shown) * 18.dp.toPx() + (1f - e) * 26.dp.toPx()
@@ -226,8 +237,6 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             }
             .semantics { contentDescription = "Nebula, ${presence.name.lowercase()}" },
         ) {
-            // the liquid along the pill's lower edge, under the glass
-            LiquidSurface(liquid, Modifier.matchParentSize(), alpha = 0.6f * glowAmt * (1f - sheet))
             Column {
                 // + : like Gemini, the pill grows upward into a sheet holding what you can do next.
                 AnimatedVisibility(actions,
@@ -298,43 +307,65 @@ private val MicBlue = Color(0xFF2B50A6)
  * warming to a dark graphite at the bottom, with a faint indigo rim on the sides and lower edge and a soft shadow.
  */
 @Composable
-private fun NightPill(corner: Dp, lift: Float = 0f, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+private fun NightPill(corner: Dp, lift: Float = 0f, light: UnderlightState? = null, lite: Boolean = false, modifier: Modifier = Modifier,
+                      content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     val shape = RoundedCornerShape(corner)
     Box(modifier
         .drawBehind {
-            // soft shadow under the capsule
             val r = corner.toPx()
+            // soft shadow under the capsule
             for (k in 1..4) drawRoundRect(Color.Black.copy(alpha = 0.10f), Offset(-k * 2f, k * 3f),
                 androidx.compose.ui.geometry.Size(size.width + k * 4f, size.height + k * 2f), androidx.compose.ui.geometry.CornerRadius(r + k * 2f))
+            // the light spilling out below the lower edge (no blur needed: a wide, flat radial pool)
+            if (light != null && light.intensity > 0.01f) {
+                light.tick
+                val c = light.mid
+                drawOval(Brush.radialGradient(listOf(c.copy(alpha = 0.55f * light.intensity * (1f - lift)), c.copy(alpha = 0.18f * light.intensity * (1f - lift)), Color.Transparent),
+                    center = Offset(size.width / 2f, size.height), radius = size.width * 0.5f),
+                    topLeft = Offset(size.width * 0.02f, size.height - size.width * 0.5f * 0.30f), size = androidx.compose.ui.geometry.Size(size.width * 0.96f, size.width * 0.5f * 0.62f))
+            }
         }
         .clip(shape)
         .drawBehind {
-            // the + sheet lifts to Gemini's graphite
-            val top = androidx.compose.ui.graphics.lerp(PillTop, Color(0xFF26262B), lift)
-            drawRect(Brush.verticalGradient(0f to top, 0.4f to top, 1f to androidx.compose.ui.graphics.lerp(PillBottom, Color(0xFF26262B), lift)))
-            // indigo rim: sides and lower edge
-            val e = 14.dp.toPx()
-            drawRect(Brush.horizontalGradient(0f to PillRim.copy(alpha = 0.85f), e / size.width to Color.Transparent,
-                1f - e / size.width to Color.Transparent, 1f to PillRim.copy(alpha = 0.85f)))
-            drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.82f to Color.Transparent, 1f to PillRim.copy(alpha = 0.95f)))
+            if (light != null) drawUnderlight(light, corner.toPx(), glass = 1f, lite = lite, alpha = 1f - lift)
+            // the + sheet lifts to a graphite glass
+            if (light == null || lift > 0f) {
+                val top = androidx.compose.ui.graphics.lerp(PillTop, Color(0xFF26262B), lift)
+                drawRect(Brush.verticalGradient(0f to top, 0.4f to top, 1f to androidx.compose.ui.graphics.lerp(PillBottom, Color(0xFF26262B), lift)),
+                    alpha = if (light == null) 1f else lift)
+            }
             drawRect(Brush.verticalGradient(0f to Color(0x24A9A6D6), 0.06f to Color.Transparent))
         }) { content() }
 }
 
-/** Gemini's voice line: thin white bars, tallest in the middle; quiet = dots; thinking = a ripple running through them. */
+/**
+ * Nebula's voice line: three soft ribbons of light that breathe with the real voice level — tapered at the ends,
+ * fullest in the middle, flat and still when it's quiet, with a slow ripple running through while Nebula thinks.
+ * (Same signature as the old bars, so every caller gets it.)
+ */
 @Composable
 private fun BarWave(engine: PillEngine, bars: Int = 11, gap: Dp = 11.dp, maxH: Dp = 24.dp) {
+    val path = remember { androidx.compose.ui.graphics.Path() }
     androidx.compose.foundation.Canvas(Modifier.width(gap * (bars - 1) + 4.dp).height(maxH)) {
         engine.tick
-        val w = 2.6.dp.toPx(); val g = gap.toPx(); val mid = (bars - 1) / 2f
-        for (i in 0 until bars) {
-            val shape = 1f - (kotlin.math.abs(i - mid) / (mid + 1f)) * 0.75f
-            val ripple = engine.think * (0.5f + 0.5f * kotlin.math.sin(engine.clock * 6f - i * 0.7f))
-            val wob = 0.55f + 0.45f * kotlin.math.sin(engine.clock * 9f + i * 1.9f)
-            val k = (engine.level * shape * wob * 1.25f + ripple * 0.35f).coerceIn(0f, 1f)
-            val h = w + (size.height - w) * k
-            val x = 2.dp.toPx() + i * g
-            drawLine(Color.White, Offset(x, size.height / 2f - h / 2f + w / 2f), Offset(x, size.height / 2f + h / 2f - w / 2f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+        val w = size.width; val mid = size.height / 2f; val amp = size.height * 0.46f
+        val lv = engine.level.coerceIn(0f, 1f); val th = engine.think
+        val strands = listOf(Triple(1.0f, 0f, 0.95f), Triple(0.7f, 2.1f, 0.55f), Triple(0.45f, 4.2f, 0.35f))
+        for ((scale, off, a) in strands) {
+            path.reset()
+            val n = 40
+            for (i in 0..n) {
+                val u = i / n.toFloat()
+                val env = kotlin.math.sin(u * Math.PI.toFloat()).let { it * it }        // tapered ends
+                val voice = lv * (0.65f + 0.35f * kotlin.math.sin(engine.clock * 3.1f + off))
+                val ripple = th * 0.35f
+                val y = mid + amp * env * scale * (voice + ripple + 0.04f) *
+                    kotlin.math.sin(u * 9.5f + engine.clock * (5.5f + off) + off)
+                if (i == 0) path.moveTo(0f, y) else path.lineTo(u * w, y)
+            }
+            drawPath(path, Color.White.copy(alpha = a), style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = (2.4f - off * 0.25f).coerceAtLeast(1.2f).dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round))
         }
     }
 }

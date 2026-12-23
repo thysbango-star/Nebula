@@ -64,6 +64,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
+import com.nebula.assistant.voice.drawUnderlight
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -216,11 +218,26 @@ fun LiveScreen(prefs: NebulaPrefs, start: String, conversation: String, onClose:
             val liquid = com.nebula.assistant.voice.rememberLiquid(com.nebula.assistant.live.liveMood(), lv, fill = 0.42f + 0.22f * lv)
             Box(Modifier.padding(horizontal = 20.dp).padding(bottom = 18.dp).fillMaxWidth().height(76.dp)) {
                 // the glow beneath and around the pill
-                com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize().padding(horizontal = 6.dp).graphicsLayer { translationY = 14.dp.toPx() }
-                    .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier), alpha = 0.85f, grain = 0f)
-                Box(Modifier.matchParentSize().clip(CircleShape).background(Color(0xF01B1D25))) {
-                    com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize())
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.07f), 0.3f to Color.Transparent)))
+                val U = com.nebula.assistant.voice.Underlight
+                val under = com.nebula.assistant.voice.rememberUnderlight(when {
+                    muted -> U.Idle
+                    coin == CoinState.THINKING || coin == CoinState.TOOL_EXECUTION -> U.Thinking
+                    coin == CoinState.RESPONDING -> U.Speaking
+                    else -> U.Listening
+                }, lv, com.nebula.assistant.voice.rememberReducedMotion())
+                val lite = remember { prefs.lighterEffects }
+                if (android.os.Build.VERSION.SDK_INT >= 31 && !lite) com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize().padding(horizontal = 6.dp).graphicsLayer { translationY = 14.dp.toPx() }
+                    .blur(24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded), alpha = 0.7f, grain = 0f)
+                // the light pooling beneath the pill (no blur needed)
+                androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                    under.tick
+                    drawOval(Brush.radialGradient(listOf(under.mid.copy(alpha = 0.5f * under.intensity), under.mid.copy(alpha = 0.15f * under.intensity), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height), radius = size.width * 0.5f),
+                        topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.03f, size.height - size.width * 0.16f), size = androidx.compose.ui.geometry.Size(size.width * 0.94f, size.width * 0.32f))
+                }
+                Box(Modifier.matchParentSize().clip(CircleShape).drawBehind {
+                    drawUnderlight(under, size.height / 2f, lite = lite)
+                }) {
                     Row(Modifier.matchParentSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         PillIcon(Icons.Rounded.Add, "Show a photo", false) { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                         PillIcon(Icons.Rounded.Videocam, "Camera", cam) { camera() }

@@ -1,5 +1,13 @@
 package com.nebula.assistant.notch
 
+import com.nebula.assistant.voice.rememberReducedMotion
+
+import com.nebula.assistant.voice.drawUnderlight
+
+import com.nebula.assistant.voice.rememberUnderlight
+
+import com.nebula.assistant.voice.Underlight
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -240,6 +248,8 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
         val accent by animateColorAsState(accentFor(shown, s, task), tween(400), label = "accent")
         val expanded = target.r.value > pillH.value / 2 + 1
         val glowAlpha by animateFloatAsState(if (expanded && !lite) 1f else 0f, tween(450), label = "glow")
+        val lighter = remember { prefs.lighterEffects }
+        val underlight = rememberUnderlight(notchTone(shown, s, task, accent, expanded, lite), if (shown == Mode.VOICE) s.voice.level else 0f, rememberReducedMotion())
         // The rim spins only while it's visible — an idle island never redraws.
         val listening = shown == Mode.VOICE && s.voice.phase == VoiceState.Phase.LISTENING && !lite
         val rimBase by animateFloatAsState(if (listening) 0.85f else 0f, tween(400), label = "rimBase")
@@ -307,8 +317,10 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
                     },
             ) {
                 // The card's own light rising from its bottom edge (like a Live Activity).
-                if (glowAlpha > 0.01f && accent.alpha > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = glowAlpha }.background(
-                    Brush.verticalGradient(0.5f to Color.Transparent, 0.84f to accent.copy(alpha = 0.14f), 1f to accent.copy(alpha = 0.5f))))
+                // Nebula Underlight: the state's light inside the island's lower edge, following its curve as it morphs.
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    drawUnderlight(underlight, r.value.coerceAtMost(h.value / 2).dp.toPx(), glass = 0f, lite = lighter)
+                }
                 // Content is laid out at its final size, so it never reflows while the shape morphs.
                 val g = geoFor(shown, pillH, s, liveGame)
                 CompositionLocalProvider(LocalAppear provides appear.asState()) {
@@ -383,6 +395,28 @@ private fun geoFor(mode: Mode, pillH: Dp, s: IslandState, sport: Sports.Game?): 
             Geo(full, (120 + lines * 25 + extra).coerceIn(156, 420).dp, card)
         }
     }
+}
+
+/** Each state's light. The resting notch (and gaming "lite") stays dark; compact pills glow softly, open cards fully. */
+private fun notchTone(mode: Mode, s: IslandState, t: NebulaTask?, accent: Color, expanded: Boolean, lite: Boolean): Underlight.Tone {
+    if (lite) return Underlight.Idle.copy(intensity = 0f)
+    val base = when (mode) {
+        Mode.NONE, Mode.PREVIEW, Mode.GAME, Mode.R3CKET, Mode.BEAM, Mode.MOOD, Mode.GOAL, Mode.SPORTS_OPEN -> return Underlight.Idle.copy(intensity = 0f)
+        Mode.VOICE -> when (s.voice.phase) {
+            VoiceState.Phase.ERROR -> Underlight.Error
+            VoiceState.Phase.LISTENING -> Underlight.Listening
+            VoiceState.Phase.THINKING -> Underlight.Thinking
+            VoiceState.Phase.SPEAKING -> Underlight.Speaking
+            else -> Underlight.Idle
+        }
+        Mode.CALL -> Underlight.Call
+        Mode.MESSAGE -> Underlight.Message
+        Mode.VOLUME, Mode.RINGER -> Underlight.Volume
+        Mode.DEVICE -> Underlight.Bluetooth
+        Mode.TASK -> when (t?.status) { TaskStatus.FAILED -> Underlight.Error; TaskStatus.COMPLETED -> Underlight.Call; else -> Underlight.Task }
+        else -> Underlight.of(accent)   // music, charging, live activities, sports: their own colour
+    }
+    return if (expanded) base else base.copy(intensity = base.intensity * 0.55f)
 }
 
 private fun accentFor(mode: Mode, s: IslandState, t: NebulaTask?): Color = when (mode) {
