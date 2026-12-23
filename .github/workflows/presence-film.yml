@@ -43,7 +43,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.nebula.assistant.voice.PresenceFilm' --tests 'com.nebula.assistant.voice.TabletStills' --tests 'com.nebula.assistant.voice.UnderlightStills' -Pfilm -Pffmpeg="$(which ffmpeg)" 2>&1 | tee film.log
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.nebula.assistant.voice.PresenceFilm' --tests 'com.nebula.assistant.voice.TabletStills' --tests 'com.nebula.assistant.voice.UnderlightStills' --tests 'com.nebula.assistant.voice.VoiceIsolationTest' -Pfilm -Pffmpeg="$(which ffmpeg)" 2>&1 | tee film.log
           ls -la build/presence-film | head -20
 
       - name: Save log
