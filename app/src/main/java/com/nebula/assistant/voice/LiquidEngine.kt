@@ -1,6 +1,5 @@
 package com.nebula.assistant.voice
 
-import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -160,21 +159,13 @@ fun rememberLiquid(mood: LiquidEngine.Mood, level: Float, fill: Float = 1f): Liq
 /** Draws the engine into the current area. [alpha] scales the whole surface; [grain] the frosted texture. */
 @Composable
 fun LiquidSurface(state: LiquidState, modifier: Modifier, alpha: Float = 1f, grain: Float = 0.03f) {
-    val shader = remember { if (Build.VERSION.SDK_INT >= 33) runCatching { RuntimeShader(LiquidEngine.AGSL) }.getOrNull() else null }
+    // Held as Any: Android 8–12 can't load the RuntimeShader class at all, so it's only touched inside Agsl (API 33+).
+    val shader: Any? = remember { if (Build.VERSION.SDK_INT >= 33) runCatching { Agsl.make() }.getOrNull() else null }
     Canvas(modifier) {
         state.tick
         val hw = runCatching { drawContext.canvas.nativeCanvas.isHardwareAccelerated }.getOrDefault(false)
         if (shader != null && hw && Build.VERSION.SDK_INT >= 33) {
-            shader.setFloatUniform("res", size.width, size.height)
-            shader.setFloatUniform("t", state.phase)
-            shader.setFloatUniform("fill", state.fill)
-            shader.setFloatUniform("glow", state.glow)
-            shader.setFloatUniform("level", state.level)
-            shader.setFloatUniform("violet", state.violet)
-            shader.setFloatUniform("magenta", state.magenta)
-            shader.setFloatUniform("alphaMul", alpha.coerceIn(0f, 1f))
-            shader.setFloatUniform("grain", grain)
-            drawRect(ShaderBrush(shader))
+            drawRect(Agsl.brush(shader, size.width, size.height, state, alpha.coerceIn(0f, 1f), grain))
         } else drawLiquidFallback(state, alpha)
     }
 }
@@ -209,4 +200,24 @@ internal fun DrawScope.drawLiquidFallback(st: LiquidState, alpha: Float) {
     drawRect(Brush.verticalGradient(0f to Color.Transparent, ((surf - h * 0.06f) / h).coerceIn(0f, 1f) to Color.Transparent,
         (surf / h + 0.04f).coerceIn(0f, 1f) to Color(0xFFBFD6FF).copy(alpha = (0.2f + 0.35f * st.glow) * alpha.coerceIn(0f, 1f)),
         ((surf / h) + 0.2f).coerceIn(0f, 1f) to Color.Transparent))
+}
+
+
+/** Everything that touches android.graphics.RuntimeShader lives here, so older Android never loads it. */
+@androidx.annotation.RequiresApi(33)
+private object Agsl {
+    fun make(): Any = android.graphics.RuntimeShader(LiquidEngine.AGSL)
+    fun brush(any: Any, w: Float, h: Float, st: LiquidState, alpha: Float, grain: Float): androidx.compose.ui.graphics.Brush {
+        val shader = any as android.graphics.RuntimeShader
+        shader.setFloatUniform("res", w, h)
+        shader.setFloatUniform("t", st.phase)
+        shader.setFloatUniform("fill", st.fill)
+        shader.setFloatUniform("glow", st.glow)
+        shader.setFloatUniform("level", st.level)
+        shader.setFloatUniform("violet", st.violet)
+        shader.setFloatUniform("magenta", st.magenta)
+        shader.setFloatUniform("alphaMul", alpha)
+        shader.setFloatUniform("grain", grain)
+        return ShaderBrush(shader)
+    }
 }
