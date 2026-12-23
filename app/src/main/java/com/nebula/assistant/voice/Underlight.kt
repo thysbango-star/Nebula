@@ -241,7 +241,7 @@ internal class UnderlightRenderer {
     private companion object {
         // stroke width (× height), alpha
         // many thin steps, so the falloff reads as one smooth glow rather than rings
-        val FULL = FloatArray(32).also { a -> for (n in 0 until 16) { val u = n / 15f; a[n * 2] = 1.5f * (1f - u) * (1f - u) + 0.05f; a[n * 2 + 1] = 0.065f + 0.075f * u } }
+        val FULL = FloatArray(32).also { a -> for (n in 0 until 16) { val u = n / 15f; a[n * 2] = 1.5f * (1f - u) * (1f - u) + 0.05f; a[n * 2 + 1] = 0.085f + 0.095f * u } }
         val LITE = floatArrayOf(1.0f, 0.32f, 0.5f, 0.42f, 0.18f, 0.6f)
     }
 }
