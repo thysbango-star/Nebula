@@ -22,6 +22,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:lintDebug -PapiCheck 2>&1 | tee lint.log
+          echo '===== API REPORT ====='; cat app/stdout || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
