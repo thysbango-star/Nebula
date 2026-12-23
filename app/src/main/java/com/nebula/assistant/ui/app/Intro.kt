@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -68,12 +69,22 @@ fun Intro(onDone: () -> Unit) {
                 val pg = PAGES[i]
                 Column(Modifier.fillMaxSize().clip(RoundedCornerShape(34.dp)).background(Color.White.copy(alpha = 0.14f))
                     .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(34.dp)).padding(26.dp)) {
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Art(pg.art) }
-                    Text(buildAnnotatedString {
-                        append(pg.lead)
-                        withStyle(SpanStyle(fontFamily = Accent, fontStyle = FontStyle.Italic, color = Color.White.copy(alpha = 0.72f))) { append(pg.accent) }
-                    }, color = Color.White, style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 40.sp))
-                    Text(pg.text, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+                    // Landscape (short screens, tablets on their side): art beside the words so nothing is cut off.
+                    val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 520
+                    val words: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+                        Text(buildAnnotatedString {
+                            append(pg.lead)
+                            withStyle(SpanStyle(fontFamily = Accent, fontStyle = FontStyle.Italic, color = Color.White.copy(alpha = 0.72f))) { append(pg.accent) }
+                        }, color = Color.White, style = MaterialTheme.typography.displaySmall.copy(fontSize = if (short) 28.sp else 34.sp, lineHeight = if (short) 33.sp else 40.sp))
+                        Text(pg.text, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+                    }
+                    if (short) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { Art(pg.art) }
+                        Column(Modifier.weight(1.4f).padding(start = 20.dp), content = words)
+                    } else {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Art(pg.art) }
+                        words()
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.Center) {
