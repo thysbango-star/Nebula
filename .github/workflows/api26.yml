@@ -17,7 +17,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: api26
+  # One run per branch, so runs on different branches don't cancel each other.
+  group: api26-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,5 +51,7 @@ jobs:
         if: always()
         run: |
           mkdir -p /tmp/out && cp -r api26-out/* /tmp/out/ 2>/dev/null || true
-          cd /tmp/out && git init -q -b api26-test && git config user.name "Nebula CI" && git config user.email "ci@nebula.local"
-          git add -A && git commit -q -m "API 26 test from ${GITHUB_SHA}" && git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" api26-test
+          # nebula-3.0 publishes to api26-test; other branches to api26-test-<branch>, so they don't overwrite it.
+          B=api26-test; [ "${GITHUB_REF_NAME}" != "nebula-3.0" ] && B="api26-test-${GITHUB_REF_NAME}"
+          cd /tmp/out && git init -q -b "$B" && git config user.name "Nebula CI" && git config user.email "ci@nebula.local"
+          git add -A && git commit -q -m "API 26 test from ${GITHUB_SHA}" && git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" "$B"

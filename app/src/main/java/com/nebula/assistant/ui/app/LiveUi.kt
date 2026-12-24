@@ -226,8 +226,9 @@ fun LiveScreen(prefs: NebulaPrefs, start: String, conversation: String, onClose:
                     else -> U.Listening
                 }, lv, com.nebula.assistant.voice.rememberReducedMotion())
                 val lite = remember { prefs.lighterEffects }
-                if (android.os.Build.VERSION.SDK_INT >= 31 && !lite) com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize().padding(horizontal = 6.dp).graphicsLayer { translationY = 14.dp.toPx() }
-                    .blur(24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded), alpha = 0.7f, grain = 0f)
+                if (!lite && (android.os.Build.VERSION.SDK_INT >= 31 || com.nebula.assistant.voice.LiquidEngine.gpuOnOldAndroid)) com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize().padding(horizontal = 6.dp).graphicsLayer { translationY = 14.dp.toPx() }
+                    .blur(24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded), alpha = 0.7f, grain = 0f,
+                    soft = if (android.os.Build.VERSION.SDK_INT >= 31) 0f else 1f)
                 // the light pooling beneath the pill (no blur needed)
                 androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
                     under.tick
@@ -267,7 +268,8 @@ private fun BottomGlow(level: Float, mic: Float, modifier: Modifier) {
     val liquid = com.nebula.assistant.voice.rememberLiquid(com.nebula.assistant.live.liveMood(), maxOf(level, mic * 0.7f), fill = 0.3f + 0.08f * maxOf(level, mic))
     Box(modifier) {
         com.nebula.assistant.voice.LiquidSurface(liquid, Modifier.matchParentSize()
-            .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(40.dp) else Modifier), alpha = 0.7f, grain = 0f)
+            .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(40.dp) else Modifier), alpha = 0.7f, grain = 0f,
+            soft = if (android.os.Build.VERSION.SDK_INT >= 31) 0f else 1f)
     }
 }
 

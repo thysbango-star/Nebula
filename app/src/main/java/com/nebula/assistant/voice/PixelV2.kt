@@ -25,7 +25,7 @@ import kotlin.math.sqrt
  *  0.90–1.80 s  the rim falls back down the sides to the bottom and fades; the dome falls and the pixels fade
  *  after        only the pill (and, while Nebula thinks or speaks, a faint glow along the bottom edge)
  *
- * V2 Lite (Android 8–9, low-memory phones, or "Lighter effects"): a coarser pixel grid, fewer rim layers, same timing.
+ * V2 Lite (low-memory phones under 3 GB, or "Lighter effects"): a coarser pixel grid, fewer rim layers, same timing.
  * Everything is plain Canvas: points batched by brightness into a few drawPoints calls, nested strokes of the screen
  * outline, LinearGradient/SweepGradient shaders. No blur, no RuntimeShader, so it's identical on API 26.
  * Paints, paths and buffers are reused; nothing is allocated per frame once sized.

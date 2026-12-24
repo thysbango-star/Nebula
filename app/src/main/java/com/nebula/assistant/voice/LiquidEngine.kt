@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -32,7 +33,8 @@ import kotlin.math.sin
  * shows it (the Live pill, the voice orb, the call-up light, the edges of the screen) drives one [LiquidState], and
  * the state's mood sets speed, glow, colour balance and how high the liquid sits — always eased, never jumping.
  *
- * Android 13+: a GPU shader (AGSL). Older phones and software canvases: a lighter drawn fallback with the same flow.
+ * Android 13+: a GPU shader (AGSL). Android 8–12: the same shader on OpenGL ES 2.0. Software canvases, or a GPU that
+ * fails: a lighter drawn fallback with the same flow.
  */
 object LiquidEngine {
     val Royal = Color(0xFF1A3BDB)
@@ -43,6 +45,9 @@ object LiquidEngine {
     val palette = listOf(Royal, Electric, Cyan, Electric, Violet, Magenta, Royal)
 
     enum class Mood { IDLE, LISTENING, THINKING, SPEAKING }
+
+    /** Android 8–12 run the engine's shader on OpenGL ES 2.0 (every Android 8 phone has it). */
+    val gpuOnOldAndroid: Boolean get() = Build.VERSION.SDK_INT in 26..32 && !GlLiquid.broken
 
     /** The colour at a point of the flow (for glows drawn outside a surface, e.g. around the pill). */
     fun colorAt(phase: Float, x: Float): Color {
@@ -156,11 +161,26 @@ fun rememberLiquid(mood: LiquidEngine.Mood, level: Float, fill: Float = 1f): Liq
     return st
 }
 
-/** Draws the engine into the current area. [alpha] scales the whole surface; [grain] the frosted texture. */
+/**
+ * Draws the engine into the current area. [alpha] scales the whole surface; [grain] the frosted texture; [soft]
+ * feathers it (0..1) where Android 12+ would blur the light and older Android can't.
+ *
+ * Android 13+: AGSL. Android 8–12: the same shader on OpenGL ES 2.0 ([GlLiquidView]). Anything else, or a phone
+ * whose GPU path fails: the drawn fallback.
+ */
 @Composable
-fun LiquidSurface(state: LiquidState, modifier: Modifier, alpha: Float = 1f, grain: Float = 0.03f) {
+fun LiquidSurface(state: LiquidState, modifier: Modifier, alpha: Float = 1f, grain: Float = 0.03f, soft: Float = 0f) {
     // Held as Any: Android 8–12 can't load the RuntimeShader class at all, so it's only touched inside Agsl (API 33+).
     val shader: Any? = remember { if (Build.VERSION.SDK_INT >= 33) runCatching { Agsl.make() }.getOrNull() else null }
+    var glFailed by remember { mutableStateOf(GlLiquid.broken) }
+    if (shader == null && LiquidEngine.gpuOnOldAndroid && !glFailed) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { GlLiquidView(it) { glFailed = true } },
+            modifier = modifier,
+            update = { v -> state.tick; v.set(state, alpha, grain, soft) },
+        )
+        return
+    }
     Canvas(modifier) {
         state.tick
         val hw = runCatching { drawContext.canvas.nativeCanvas.isHardwareAccelerated }.getOrDefault(false)

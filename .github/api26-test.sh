@@ -32,6 +32,11 @@ adb shell dumpsys meminfo $PKG | grep -E "TOTAL|Graphics" | head -3 | tee -a $OU
 for i in $(seq 1 12); do adb shell input swipe 540 1400 540 700 200; sleep 5; done
 adb shell dumpsys meminfo $PKG | grep -E "TOTAL|Graphics" | head -3 | tee -a $OUT/steps.txt
 shot 09-after-minute
+log "Liquid Engine (debug preview: which path draws it, and how it looks)"
+adb shell am start -W -n $PKG/.voice.LiquidPreviewActivity | tee -a $OUT/steps.txt; sleep 3; shot 14-liquid; sleep 2; shot 15-liquid-later
+adb shell dumpsys gfxinfo $PKG | grep -E "Total frames|Janky|percentile" | head -6 | tee -a $OUT/steps.txt
+adb logcat -d -s NebulaLiquid | tee -a $OUT/steps.txt | tail -5
+adb shell am force-stop $PKG
 adb logcat -d > $OUT/logcat.txt
 grep -n "FATAL EXCEPTION" -A25 $OUT/logcat.txt | grep -B2 -A25 "Process: $PKG" > $OUT/crashes.txt || true
 if [ -s $OUT/crashes.txt ]; then log "CRASHES FOUND"; cat $OUT/crashes.txt; exit 1; fi

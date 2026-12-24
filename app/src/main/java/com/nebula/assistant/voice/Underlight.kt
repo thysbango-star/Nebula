@@ -71,8 +71,16 @@ object Underlight {
      * Lighter effects: fewer light layers and no reflection, for Android 8 phones and low-memory devices (and anyone
      * who turns it on). Read once; Settings can override it.
      */
-    fun defaultLite(ctx: Context): Boolean =
-        Build.VERSION.SDK_INT < 28 || (ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+    /**
+     * Lighter effects by default only where the phone needs them: low-RAM phones and phones under 3 GB. Android 8–9
+     * phones with the memory get the full Nebula, since the Liquid Engine now runs on their GPU (OpenGL ES).
+     */
+    fun defaultLite(ctx: Context): Boolean {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        if (am.isLowRamDevice) return true
+        val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        return mem.totalMem in 1 until 3L * 1024 * 1024 * 1024
+    }
 }
 
 /** One surface's light, eased towards its tone every frame — colours, intensity and speed never jump. */

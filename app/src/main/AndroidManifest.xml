@@ -139,6 +139,39 @@
             android:windowSoftInputMode="adjustResize|stateVisible"
             android:theme="@style/Theme.Nebula.Invisible" />
 
+        <!-- EXO (Rovian's app connector): Forma lists these actions and can start them. A question only fills Nebula's
+             Ask box; nothing from another app runs by itself. -->
+        <activity
+            android:name=".exo.ExoEntryActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Nebula.Invisible" />
+        <activity-alias
+            android:name=".exo.Ask"
+            android:targetActivity=".exo.ExoEntryActivity"
+            android:exported="true"
+            android:label="Ask Nebula">
+            <intent-filter>
+                <action android:name="com.rovian.exo.action.CAPABILITY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="com.rovian.exo.capability" android:value="ask" />
+            <meta-data android:name="com.rovian.exo.label" android:value="Ask Nebula" />
+        </activity-alias>
+        <activity-alias
+            android:name=".exo.Tasks"
+            android:targetActivity=".exo.ExoEntryActivity"
+            android:exported="true"
+            android:label="Nebula tasks">
+            <intent-filter>
+                <action android:name="com.rovian.exo.action.CAPABILITY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="com.rovian.exo.capability" android:value="tasks" />
+            <meta-data android:name="com.rovian.exo.label" android:value="Your Nebula tasks" />
+        </activity-alias>
+
         <!-- Rovian Intelligence: event reminders, briefings and reminders (re-planned after boot / clock changes) -->
         <receiver android:name=".intel.IntelReceiver" android:exported="false">
             <intent-filter>

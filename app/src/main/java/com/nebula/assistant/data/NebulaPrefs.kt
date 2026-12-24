@@ -121,7 +121,7 @@ class NebulaPrefs(context: Context) {
 
     // Nebula Notch
     var notchEnabled: Boolean get() = bool("notch_enabled", true); set(v) = setBool("notch_enabled", v)
-    /** Lighter glass and light (fewer layers, no reflections). On by default on Android 8–9 and low-memory phones. */
+    /** Lighter glass and light (fewer layers, no reflections). On by default on low-memory phones (under 3 GB). */
     var lighterEffects: Boolean
         get() = if (sp.contains("lighter_effects")) sp.getBoolean("lighter_effects", false) else com.nebula.assistant.voice.Underlight.defaultLite(appCtx)
         set(v) { sp.edit().putBoolean("lighter_effects", v).apply() }

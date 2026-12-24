@@ -47,7 +47,7 @@ const val ISLAND_HEIGHT_DP = 80f
 /**
  * The full-screen layer under Nebula's presence (never touchable): the V2 pixel engine.
  * The screen settles under a soft wash with darker corners, a rim of light runs up the sides of the screen and falls
- * back, pixels rise out of the pill as a dome and fade (see [V2]). V2 Lite on Android 8–9, low-memory phones or with
+ * back, pixels rise out of the pill as a dome and fade (see [V2]). V2 Lite on low-memory phones or with
  * "Lighter effects" on. Edge light can be switched off in Settings; with "Remove animations" on, only the wash shows.
  */
 @Composable
