@@ -138,6 +138,7 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
         create = { overlay = "create" },
         retry = { conversations.firstOrNull { it.id == convId }?.messages?.lastOrNull { it.role == "user" }?.let { engine.submit(ensureConv(), it.text, it.fileIds) } },
         speak = { text -> speakerScope.launch { runCatching { speaker.stop(); speaker.speak(com.nebula.assistant.voice.Names.forSpeech(prefs, text)) } } },
+        newChat = { convId = null },
     )
 
     // Boot: the Nebula mark traced in light, then filled — once per launch.
@@ -258,7 +259,12 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
                 ), host.version)
             }
         }
-        AnimatedVisibility(overlay == "live", enter = fadeIn(tween(380)), exit = fadeOut(tween(260))) {
+        // Live grows into place with a soft spring and shrinks away as it closes, so the chat seems to take it back.
+        // With "Remove animations" on, it only fades.
+        val still = com.nebula.assistant.voice.rememberReducedMotion()
+        AnimatedVisibility(overlay == "live",
+            enter = if (still) fadeIn(tween(200)) else fadeIn(tween(260)) + androidx.compose.animation.scaleIn(spring(dampingRatio = 0.75f, stiffness = 380f), initialScale = 0.9f),
+            exit = if (still) fadeOut(tween(150)) else fadeOut(tween(220)) + androidx.compose.animation.scaleOut(tween(240), targetScale = 0.86f)) {
             LiveScreen(prefs, liveMode, ensureConv(), onClose = { overlay = "" }, onSettings = { overlay = "settings" })
         }
     } }

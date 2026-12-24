@@ -85,6 +85,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -127,6 +129,8 @@ data class ChatActions(
     val retry: () -> Unit = {},
     /** Reads an answer aloud in Nebula's voice. */
     val speak: (String) -> Unit = {},
+    /** Starts a new, empty chat (pull up past the end of a conversation; the header pencil does the same). */
+    val newChat: (() -> Unit)? = null,
 )
 
 @Composable
@@ -278,8 +282,12 @@ private fun Thread(messages: List<ChatMessage>, tasks: Map<String, NebulaTask>, 
     }
     val lastForTask = messages.filter { it.taskId != null }.associateBy { it.taskId }.values.map { it.id }.toSet()
     val lastAssistant = messages.lastOrNull { it.role == "assistant" }?.id
+    val reduced = com.nebula.assistant.voice.rememberReducedMotion()
+    val pull = a.newChat?.let { rememberPullNewChat(it, reduced) }
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(state = state, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxSize()) {
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.fillMaxSize().testTag("thread").then(if (pull != null) Modifier.nestedScroll(pull.connection) else Modifier)) {
         items(messages, key = { it.id }) { m ->
             Box(if (chatItemMotion) Modifier.animateItem(fadeInSpec = tween(300), placementSpec = spring(dampingRatio = 0.8f, stiffness = 380f)) else Modifier) {
                 Message(m, if (m.id in lastForTask) tasks[m.taskId] else null, files, a, if (m.id == lastAssistant && live.draft == null) live.model else null)
@@ -298,6 +306,8 @@ private fun Thread(messages: List<ChatMessage>, tasks: Map<String, NebulaTask>, 
                 live.draft?.let { Markdown(it + " \u258D") }
             }
         }
+    }
+    if (pull != null) PullNewChatIndicator(pull, reduced, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
     }
 }
 
