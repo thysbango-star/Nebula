@@ -3,6 +3,10 @@ package com.nebula.assistant.beam
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -103,8 +107,31 @@ class BeamActivity : ComponentActivity() {
             runCatching { startActivity(Intent.createChooser(send, "Beam with")) }
                 .onFailure { android.widget.Toast.makeText(this, "Android sharing isn't available — try Beam Link.", android.widget.Toast.LENGTH_LONG).show(); return }
         }
-        BeamController.send(target, items)
-        finish()
+        if (target == BeamTarget.System) { BeamController.send(target, items); finish(); return }
+        // The photo and file pickers let only this screen read what you picked, and only while it's open. The transfer
+        // reads the files later (after the other phone accepts), so copy them into Nebula's own storage first.
+        if (staging) return
+        staging = true
+        lifecycleScope.launch {
+            val ready = withContext(Dispatchers.IO) { stage(items) }
+            BeamController.send(target, ready)
+            finish()
+        }
+    }
+
+    private var staging = false
+
+    /** Copies picked files into Nebula's cache, while this screen still has permission to read them. */
+    private fun stage(items: List<BeamItem>): List<BeamItem> {
+        val dir = java.io.File(cacheDir, "beamsend").apply { deleteRecursively(); mkdirs() }
+        return items.mapIndexed { i, it ->
+            val u = it.uri ?: return@mapIndexed it
+            runCatching {
+                val f = java.io.File(dir, "$i-" + it.name.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(80))
+                contentResolver.openInputStream(u)?.use { inp -> f.outputStream().use { out -> inp.copyTo(out, 256 * 1024) } } ?: return@mapIndexed it
+                it.copy(uri = Uri.fromFile(f), size = f.length())
+            }.getOrDefault(it)
+        }
     }
 
     private fun commonType(items: List<BeamItem>): String {
