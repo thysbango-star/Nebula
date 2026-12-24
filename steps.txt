@@ -1,0 +1,70 @@
+== device: 8.0.0 / API 26
+== install
+Performing Streamed Install
+Success
+== first launch
+Starting: Intent { cmp=com.nebula.assistant/.ui.MainActivity }
+Status: ok
+Activity: com.nebula.assistant/.ui.MainActivity
+ThisTime: 598
+TotalTime: 598
+WaitTime: 613
+Complete
+== overlay permission denied: app must keep working
+== overlay permission granted
+== rotation
+== home and back (background / foreground)
+== killed and restarted
+Starting: Intent { cmp=com.nebula.assistant/.ui.MainActivity }
+Status: ok
+Activity: com.nebula.assistant/.ui.MainActivity
+ThisTime: 570
+TotalTime: 570
+WaitTime: 575
+Complete
+== notch: accessibility service on, then volume (Volume state) and an app switch
+  Window #0 Window{c45f2f2 u0 Nebula Notch}:
+    mOwnerUid=10065 mShowToOwnerOnly=true package=com.nebula.assistant appop=NONE
+    WindowStateAnimator{339299b Nebula Notch}:
+      mSurface=Surface(name=Nebula Notch)
+  Window #1 Window{ffb6254 u0 Nebula island}:
+    mOwnerUid=10065 mShowToOwnerOnly=true package=com.nebula.assistant appop=NONE
+    WindowStateAnimator{2e62138 Nebula island}:
+  Window #2 Window{3f2d666 u0 Nebula Live}:
+    mOwnerUid=10065 mShowToOwnerOnly=true package=com.nebula.assistant appop=NONE
+    WindowStateAnimator{36b6511 Nebula Live}:
+  Window #3 Window{6dab3a8 u0 R3cket points}:
+    mOwnerUid=10065 mShowToOwnerOnly=true package=com.nebula.assistant appop=NONE
+  Window #4 Window{104aa9a u0 Nebula Iridium}:
+    mOwnerUid=10065 mShowToOwnerOnly=true package=com.nebula.assistant appop=NONE
+    WindowStateAnimator{c76c477 Nebula Iridium}:
+  Window #5 Window{169d7bc u0 Nebula Glow}:
+    mOwnerUid=10065 mShowToOwnerOnly=true package=com.nebula.assistant appop=NONE
+    WindowStateAnimator{97818e4 Nebula Glow}:
+--
+    mOwnerUid=10014 mShowToOwnerOnly=true package=com.android.launcher3 appop=NONE
+== extended run (60 s, memory before/after)
+        TOTAL    60074    28696    23732        0    26191    16717     9474
+            Graphics:        0
+               TOTAL:    60074       TOTAL SWAP PSS:        0
+        TOTAL    58879    27436    23744        0    26169    16654     9514
+            Graphics:        0
+               TOTAL:    58879       TOTAL SWAP PSS:        0
+== Liquid Engine (debug preview: which path draws it, and how it looks)
+Starting: Intent { cmp=com.nebula.assistant/.voice.LiquidPreviewActivity }
+Status: ok
+Activity: com.nebula.assistant/.voice.LiquidPreviewActivity
+ThisTime: 105
+TotalTime: 105
+WaitTime: 113
+Complete
+Total frames rendered: 1125
+Janky frames: 271 (24.09%)
+50th percentile: 9ms
+90th percentile: 25ms
+95th percentile: 30ms
+99th percentile: 150ms
+--------- beginning of main
+--------- beginning of system
+12-24 08:43:42.635  3204  3204 I NebulaLiquid: preview on API 26: OpenGL ES 2.0
+== no crashes
