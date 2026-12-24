@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: a screen that shows the Liquid Engine in every mood, for the Android 8 emulator test. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="com.nebula.assistant.voice.LiquidPreviewActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Nebula" />
+    </application>
+</manifest>

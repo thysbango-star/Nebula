@@ -208,10 +208,11 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
         val sheet by animateFloatAsState(if (actions) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 420f), label = "sheet")
         Box(contentAlignment = Alignment.BottomCenter) {
         // the engine's light spilling out beneath and around the pill
-        if (android.os.Build.VERSION.SDK_INT >= 31 && !lite) LiquidSurface(liquid, Modifier.width(width * (0.58f + 0.42f * e) * 0.92f).height(band)
+        // Android 12+ blurs this light; Android 8–11 draw it on the GPU too, feathered by the shader instead.
+        if (!lite && (android.os.Build.VERSION.SDK_INT >= 31 || LiquidEngine.gpuOnOldAndroid)) LiquidSurface(liquid, Modifier.width(width * (0.58f + 0.42f * e) * 0.92f).height(band)
             .graphicsLayer { translationY = drag.value + 12.dp.toPx() + (1f - e) * 26.dp.toPx(); alpha = shown * e }
             .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier),
-            alpha = 0.75f * glowAmt * (1f - sheet), grain = 0f)
+            alpha = 0.75f * glowAmt * (1f - sheet), grain = 0f, soft = if (android.os.Build.VERSION.SDK_INT >= 31) 0f else 1f)
         NightPill(corner, lift = sheet, light = under, lite = lite, modifier = Modifier
             .graphicsLayer {
                 alpha = shown * (e * 2.2f).coerceAtMost(1f)
