@@ -29,6 +29,14 @@ class NebulaPrefs(context: Context) {
         get() = allGroqKeys.let { all -> if (all.isEmpty()) "" else all[sp.getInt("groq_key_active", 0).mod(all.size)] }
         set(v) = sp.edit().putString(KEY_GROQ, cleanKey(v)).putInt("groq_key_active", 0).remove(KEY_NO_SEARCH).apply()
 
+    /**
+     * The user's own Gemini API key. Kept only in this app's private storage (backups disabled), and shared with
+     * the other Rovian apps on this phone through [KeyProvider], so the person adds it once, here, for everything.
+     */
+    var geminiKey: String
+        get() = sp.getString("gemini_key", "").orEmpty()
+        set(v) = sp.edit().putString("gemini_key", cleanKey(v)).apply()
+
     /** Backup Groq keys: when one runs out of its daily allowance (or stops working) Nebula moves to the next. */
     var groqExtraKeys: List<String>
         get() = sp.getString("groq_keys_extra", "").orEmpty().split('\n').map { cleanKey(it) }.filter { it.length >= 20 }

@@ -64,6 +64,12 @@
         </intent>
     </queries>
 
+    <!-- Rovian apps signed with the same key read the keys the person put into Nebula (data.KeyProvider). -->
+    <permission
+        android:name="com.rovian.permission.AI_KEYS"
+        android:label="Use the AI keys saved in Nebula"
+        android:protectionLevel="signature" />
+
     <application
         android:name=".NebulaApp"
         android:allowBackup="false"
@@ -229,5 +235,10 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
 
+        <provider
+            android:name=".data.KeyProvider"
+            android:authorities="com.nebula.assistant.keys"
+            android:exported="true"
+            android:readPermission="com.rovian.permission.AI_KEYS" />
     </application>
 </manifest>

@@ -103,6 +103,8 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
             BackupKeys(prefs)
         }
 
+        GeminiKey(prefs)
+
         Group("Hey Nebula") {
             Toggle("Listen for the wake word", "Fully offline. Nothing leaves your phone until Nebula wakes.", wake) { wake = it; a.setWake(it) }
             Text("Sensitivity · ${if (sens < 0.34f) "Relaxed" else if (sens > 0.66f) "Eager" else "Balanced"}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
@@ -210,6 +212,38 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
 }
 
 // ---------------------------------------------------------------------- backup keys
+
+/** One Gemini key for every Rovian app: saved here, read by The Space, Forma and the rest through KeyProvider. */
+@Composable
+private fun GeminiKey(prefs: NebulaPrefs) {
+    val p = Pal
+    var text by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(prefs.geminiKey.isNotBlank()) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Group("Gemini key", if (saved) "Shared with Rovian apps" else "Not set", if (saved) p.ok else p.warn) {
+        Text("Add your Gemini key once: every Rovian app on this phone uses it, The Space included.", style = MaterialTheme.typography.bodySmall, color = p.dim)
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+            if (text.isEmpty()) Text(if (saved) "Key saved · paste to replace" else "Gemini API key", color = p.faint, style = MaterialTheme.typography.bodyMedium)
+            BasicTextField(text, { text = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Btn("Save", primary = true) {
+                if (text.length >= 20) { prefs.geminiKey = text; text = ""; saved = true; note = "Saved. Rovian apps use it from now on." }
+                else note = "That doesn't look like a full key."
+            }
+            if (saved) Btn("Remove") { prefs.geminiKey = ""; saved = false; note = "Removed from Nebula and the other Rovian apps." }
+            Spacer(Modifier.weight(1f))
+            Text("Get a key ›", style = MaterialTheme.typography.labelLarge, color = p.flame, modifier = Modifier.pressable(onClick = {
+                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/apikey")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }))
+        }
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 10.dp)) }
+    }
+}
 
 @Composable
 private fun BackupKeys(prefs: NebulaPrefs) {
