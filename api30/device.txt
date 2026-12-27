@@ -1,0 +1,3 @@
+Android 11 (API 30)
+Physical size: 1080x2400
+Physical density: 420
