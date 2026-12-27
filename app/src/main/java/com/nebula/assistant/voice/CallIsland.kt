@@ -191,7 +191,7 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val under = rememberUnderlight(tone, s.level, reduced)
     val lite = remember { com.nebula.assistant.data.NebulaPrefs(ctx).lighterEffects }
-    // The clouds inside the pill, in the theme's colours (Android 13+; Lighter effects keeps the plain dark glass).
+    // The clouds inside the pill, in the theme's colours (Android 13+; the shader is light enough to keep with Lighter effects).
     val cloudMood = when {
         presence == Presence.ACTIVATION || presence == Presence.LISTENING -> CloudMood.LISTENING
         presence == Presence.PROCESSING -> CloudMood.THINKING
@@ -200,7 +200,7 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
     }
     val cloud = rememberCloud(cloudMood, s.level, reduced)
     val cloudTheme = remember { com.nebula.assistant.ui.app.Themes.load(ctx) }.let { com.nebula.assistant.ui.app.Themes.selected.value }
-    val clouds = if (!lite && CloudEngine.gpu) CloudLayer(cloud, cloudTheme) else null
+    val clouds = if (CloudEngine.gpu) CloudLayer(cloud, cloudTheme) else null
     val glowAmt by animateFloatAsState(when (liquidMood) { LiquidEngine.Mood.IDLE -> 0.25f; LiquidEngine.Mood.THINKING -> 0.75f; else -> 1f } *
         (if (presence == Presence.COMPACT) 0.5f else 1f), tween(450), label = "glow")
     val density = LocalDensity.current

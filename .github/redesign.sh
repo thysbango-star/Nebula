@@ -42,7 +42,7 @@ tasks = [
    "steps": [step(1, "Opened [App]"), step(2, "Looked for the Post button", "FAILED", False)], "summary": "[App] didn’t show a Post button.", "fileIds": [], "input": None,
    "kind": "screen", "createdAt": now - 15000_000, "updatedAt": now - 14000_000, "dueAt": 0},
 ]
-convs = [{"id": "c1", "title": "Message [Contact]", "createdAt": now - 7200_000, "updatedAt": now - 7100_000, "messages": [
+convs = [{"id": "c1", "title": "Message [Contact]", "createdAt": now - 7200_000, "updatedAt": now - 300_000, "messages": [
   {"id": "m1", "role": "user", "text": "Tell [Contact] I’m running late", "taskId": None, "fileIds": [], "sources": [], "at": now - 7200_000},
   {"id": "m2", "role": "assistant", "text": "Here’s the message.", "taskId": "t1", "fileIds": [], "sources": [], "at": now - 7100_000}]}]
 def f(i, title, ext, mime): return {"id": i, "title": title, "fileName": f"{title}.{ext}", "ext": ext, "mime": mime, "path": base + f"{i}.{ext}",
@@ -56,7 +56,7 @@ files = [f("f1", "[Document]", "docx", "application/vnd.openxmlformats-officedoc
 for name, data in [("tasks.json", tasks), ("conversations.json", convs), ("files.json", files)]:
     open(f"/tmp/{name}", "w").write(json.dumps(data))
 open("/tmp/nebula.xml", "w").write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
-    "    <boolean name=\"onboarded\" value=\"true\" />\n</map>\n")
+    "    <boolean name=\"onboarded\" value=\"true\" />\n    <boolean name=\"intro_seen\" value=\"true\" />\n    <boolean name=\"lighter_effects\" value=\"false\" />\n</map>\n")
 open("/tmp/demo-files.txt", "w").write(" ".join(x["path"] for x in files))
 PY
 for n in tasks.json conversations.json files.json nebula.xml; do adb push "/tmp/$n" "/data/local/tmp/$n" >/dev/null; adb shell chmod 644 "/data/local/tmp/$n"; done
@@ -90,13 +90,11 @@ adb shell screenrecord --time-limit 179 /sdcard/redesign.mp4 &
 REC=$!
 sleep 1
 adb shell am start -W -n "$PKG/.ui.MainActivity"
-shot 01-home 7
+shot 01-chat 7
+tap_text "New chat"
+shot 02-home 4
 tap_text "Menu"
-shot 02-drawer 2
-tap_text "Message [Contact]"
-shot 03-chat 3
-tap_text "More"
-sleep 1
+shot 03-drawer 2
 tap_text "Tasks"
 shot 04-tasks 3
 tap_text "[Report] as a PDF"
@@ -104,34 +102,30 @@ shot 05-task 3
 adb shell input keyevent 4
 sleep 1
 adb shell input keyevent 4
-sleep 1
-tap_text "More"
-sleep 1
-tap_text "Settings"
+sleep 2
+tap_text "N"
 shot 06-settings 3
-for n in 1 2 3 4 5 6 7 8 9 10; do
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
   tap_text "Dusk" >/dev/null 2>&1 && break
   adb shell input swipe $((W/2)) $((H*80/100)) $((W/2)) $((H*35/100)) 400; sleep 1
 done
 shot 07-theme-dusk 2
 adb shell input keyevent 4
-shot 08-chat-dusk 3
-tap_text "New chat"
-shot 09-home-dusk 4
+shot 08-home-dusk 3
 adb shell cmd uimode night yes
-shot 10-home-dusk-dark 5
+shot 09-home-dusk-dark 5
 adb shell cmd uimode night no
 sleep 2
 # The call-up pill (debug preview): opening, listening, thinking, speaking.
-adb shell am start -n "$PKG/com.nebula.assistant.voice.CloudPreviewActivity" --es theme electric
+adb shell am start -S -n "$PKG/com.nebula.assistant.voice.CloudPreviewActivity" --es theme electric
 shot 11-callup-open 1.4
 shot 12-callup-listening 2.5
 shot 13-callup-listening-2 2
 shot 14-callup-thinking 3.2
 shot 15-callup-speaking 3.5
-adb shell am start -n "$PKG/com.nebula.assistant.voice.CloudPreviewActivity" --es theme dusk --ez dark true
+adb shell am start -S -n "$PKG/com.nebula.assistant.voice.CloudPreviewActivity" --es theme dusk --ez dark true
 shot 16-callup-dusk-dark 4
-adb shell am start -n "$PKG/com.nebula.assistant.voice.CloudPreviewActivity" --es theme aurora
+adb shell am start -S -n "$PKG/com.nebula.assistant.voice.CloudPreviewActivity" --es theme aurora
 shot 17-callup-aurora 4
 sleep 1
 kill -INT $REC 2>/dev/null || true

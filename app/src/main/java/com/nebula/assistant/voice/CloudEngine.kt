@@ -186,7 +186,7 @@ fun DrawScope.drawCloudSphereFallback(st: CloudState, theme: NebulaTheme) {
         val ang = t * (0.6f + 0.15f * i) + i * 1.7f
         val o = c + Offset(cos(ang) * r * (0.25f + 0.08f * i % 3), sin(ang * 0.8f + i) * r * 0.35f)
         val rad = r * (0.42f + 0.05f * (i % 3)) * (1f + 0.1f * st.level)
-        drawCircle(Brush.radialGradient(listOf(theme.mist.copy(alpha = 0.42f), theme.mist.copy(alpha = 0.12f), Color.Transparent), o, rad), rad, o)
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.5f), theme.mist.copy(alpha = 0.22f), Color.Transparent), o, rad), rad, o)
     }
     drawCircle(Brush.radialGradient(listOf(Color.Transparent, theme.deep.copy(alpha = 0.45f)), c + Offset(-r * 0.2f, -r * 0.25f), r * 1.2f), r, c)
     val h = c + Offset(-r * 0.36f, -r * 0.5f)
