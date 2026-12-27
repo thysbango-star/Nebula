@@ -129,7 +129,7 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
     Box(Modifier.fillMaxSize().background(p.bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             TopBar(tab, { tab = it }, onHistory = { overlay = "history" }, onSettings = { overlay = "settings" },
-                onNew = if (tab == 0) ({ convId = null }) else null,
+                onNew = if (tab == 0 && conversations.firstOrNull { it.id == convId }?.messages?.isNotEmpty() == true) ({ convId = null }) else null,
                 badge = tasks.count { it.status == com.nebula.assistant.data.TaskStatus.REQUIRES_INPUT })
             SupportBanners()
             AnimatedContent(tab, transitionSpec = {
@@ -272,7 +272,7 @@ private fun SupportBanners() {
 @Composable
 private fun Banner(title: String, text: String, primary: String, onPrimary: () -> Unit, second: String, onSecond: () -> Unit, third: String? = null, onThird: (() -> Unit)? = null) {
     val p = Pal
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.surface2).padding(14.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().glass(RoundedCornerShape(22.dp), 6.dp).padding(16.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, color = p.text)
         Text(text, style = MaterialTheme.typography.bodySmall, color = p.dim, maxLines = 4, modifier = Modifier.padding(top = 2.dp))
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
