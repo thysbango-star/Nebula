@@ -40,6 +40,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nebula.assistant.data.ChatMessage
 import com.nebula.assistant.data.FileRecord
 import com.nebula.assistant.data.InputRequest
@@ -89,65 +97,60 @@ fun ChatScreen(
     Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AnimatedContent(messages.isEmpty(), transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(250)) }, label = "chat") { empty ->
-                if (empty) EmptyHome(hasKey, onSetup) { actions.send(it) }
+                if (empty) EmptyHome(hasKey, onSetup, onFill = { draft = it }) { actions.send(it) }
                 else Thread(messages, tasks, files, activity, actions)
             }
         }
         AskBar(draft, { draft = it }, send, actions.mic, busy = activity != null, onStop = actions.stop,
-            modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp).navigationBarsPadding())
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp).navigationBarsPadding())
     }
 }
 
-// ---------------------------------------------------------------------- empty state: glow + suggestions
+// ---------------------------------------------------------------------- empty state: the orb + four quick starts
+
+private data class Quick(val label: String, val icon: ImageVector, val fill: String? = null, val ask: String? = null)
+
+private val QUICK = listOf(
+    Quick("Message", Icons.Rounded.ChatBubbleOutline, fill = "Text "),
+    Quick("Document", Icons.Rounded.Description, fill = "Make a Word document about "),
+    Quick("On screen", Icons.Rounded.Smartphone, ask = "What's on my screen right now?"),
+    Quick("My day", Icons.Rounded.CalendarToday, ask = "What's on my calendar today?"),
+)
 
 @Composable
-private fun EmptyHome(hasKey: Boolean, onSetup: () -> Unit, onPick: (String) -> Unit) {
+private fun EmptyHome(hasKey: Boolean, onSetup: () -> Unit, onFill: (String) -> Unit, onPick: (String) -> Unit) {
     val p = Pal
-    Box(Modifier.fillMaxSize()) {
-        EmberGlow(Modifier.fillMaxWidth().height(520.dp).align(Alignment.TopCenter).padding(top = 10.dp))
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.weight(0.9f))
-            NebulaMark(64.dp)
-            Spacer(Modifier.height(18.dp))
-            Row {
-                Text("Nebula. ", style = MaterialTheme.typography.displaySmall, color = p.gold)
-                Text("Your way", style = MaterialTheme.typography.displaySmall, color = if (p.dark) Color.White else Color.White)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("Ask once — it gets done.\nMessages, documents, your screen.", color = Color.White.copy(alpha = 0.85f),
-                style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Spacer(Modifier.weight(1f))
-            if (!hasKey) {
-                NCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), color = p.raised, onClick = onSetup) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(p.warn))
-                        Spacer(Modifier.size(10.dp))
-                        Text("Add your free Groq key to switch on Nebula's brain", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Text("Set up", style = MaterialTheme.typography.labelLarge, color = p.flame)
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-            LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(SUGGESTIONS) { s ->
-                    NCard(Modifier.widthIn(max = 200.dp), color = p.surface, radius = 22.dp, onClick = { onPick(s) }) {
-                        Text(s, style = MaterialTheme.typography.bodyMedium, color = p.text, modifier = Modifier.padding(16.dp), minLines = 2)
-                    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight(0.6f))
+        HomeOrb(200.dp)
+        Spacer(Modifier.weight(0.4f))
+        if (!hasKey) {
+            NCard(Modifier.fillMaxWidth(), color = p.raised, onClick = onSetup) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(p.warn))
+                    Spacer(Modifier.size(10.dp))
+                    Text("Add your free Groq key to switch on Nebula's brain", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text("Set up", style = MaterialTheme.typography.labelLarge, color = p.flame)
                 }
             }
             Spacer(Modifier.height(12.dp))
         }
+        QUICK.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { q ->
+                    Row(Modifier.weight(1f).heightIn(min = 56.dp).pressable({ q.fill?.let(onFill) ?: q.ask?.let(onPick) })
+                        .glass(RoundedCornerShape(28.dp), 8.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(q.icon, null, tint = p.flame, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.size(10.dp))
+                        Text(q.label, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = p.text)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        Spacer(Modifier.height(10.dp))
     }
 }
-
-private val SUGGESTIONS = listOf(
-    "Text Mom that I'll be five minutes late",
-    "Make a monthly budget spreadsheet with charts",
-    "What's on my screen right now?",
-    "Create a PowerPoint about artificial intelligence",
-    "Write a Word document explaining photosynthesis",
-    "What's the weather this weekend?",
-)
 
 // ---------------------------------------------------------------------- the thread
 
@@ -171,7 +174,7 @@ private fun Thread(messages: List<ChatMessage>, tasks: Map<String, NebulaTask>, 
                 Spacer(Modifier.size(10.dp))
                 Text(activity, style = MaterialTheme.typography.bodyMedium, color = Pal.dim)
                 Spacer(Modifier.size(8.dp))
-                ThinkingDots(Pal.flame)
+                ThinkingDots(Pal.vivid)
             }
         }
     }
@@ -186,11 +189,13 @@ private fun Bubble(m: ChatMessage, task: NebulaTask?, files: Map<String, FileRec
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         val showText = !(task?.input != null && task.status == TaskStatus.REQUIRES_INPUT && m.text == task.input.question)
         if (showText) {
-            val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = if (mine) 22.dp else 6.dp, bottomEnd = if (mine) 6.dp else 22.dp)
-            Box(Modifier.widthIn(max = 310.dp).clip(shape)
-                .background(when (m.role) { "user" -> p.text; "error" -> p.bad.copy(alpha = 0.12f); else -> p.raised })
-                .border(1.dp, if (mine) Color.Transparent else p.line, shape).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(m.text, style = MaterialTheme.typography.bodyLarge, color = when (m.role) { "user" -> p.bg; "error" -> p.bad; else -> p.text })
+            val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = if (mine) 22.dp else 8.dp, bottomEnd = if (mine) 8.dp else 22.dp)
+            Box(Modifier.widthIn(max = 300.dp).then(when (m.role) {
+                "user" -> Modifier.clip(shape).background(p.vivid)
+                "error" -> Modifier.clip(shape).background(p.redTint)
+                else -> Modifier.glass(shape, 6.dp)
+            }).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(m.text, style = MaterialTheme.typography.bodyLarge, color = when (m.role) { "user" -> Color.White; "error" -> p.redInk; else -> p.text })
             }
         }
         if (task != null) {
@@ -226,16 +231,13 @@ fun TaskCard(t: NebulaTask, a: ChatActions) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KindIcon(t.kind, 38.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(statusLabel(t.status), style = MaterialTheme.typography.labelMedium, color = when (t.status) {
-                        TaskStatus.COMPLETED -> p.ok; TaskStatus.FAILED -> p.bad; TaskStatus.REQUIRES_INPUT -> p.warn; else -> p.dim })
-                }
-                StatusMark(t.status, t.progress)
+                Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                StatusChip(t.status)
             }
             val shownSteps = t.steps.filter { it.status != StepStatus.WAITING }.takeLast(4)
             if (shownSteps.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 shownSteps.forEach { s -> StepRow(s.label, s.status, s.verified) }
             }
             AnimatedVisibility(t.input != null && t.status == TaskStatus.REQUIRES_INPUT, enter = fadeIn() + expandVertically(spring(dampingRatio = 0.8f))) {
@@ -248,14 +250,13 @@ fun TaskCard(t: NebulaTask, a: ChatActions) {
 @Composable
 fun StepRow(label: String, status: StepStatus, verified: Boolean) {
     val p = Pal
-    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(when (status) {
-            StepStatus.DONE -> if (verified) p.ok else p.warn; StepStatus.FAILED -> p.bad; StepStatus.RUNNING -> p.flame
-            StepStatus.WAITING -> p.warn; StepStatus.SKIPPED -> p.faint }))
-        Spacer(Modifier.size(10.dp))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = p.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (status == StepStatus.DONE) Text(if (verified) "verified" else "unconfirmed", style = MaterialTheme.typography.labelSmall,
-            color = if (verified) p.ok else p.warn)
+    Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        StepMark(status, verified)
+        Spacer(Modifier.size(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+            color = if (status == StepStatus.SKIPPED || status == StepStatus.WAITING) p.dim else p.text,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (status == StepStatus.DONE && !verified) Text("unconfirmed", style = MaterialTheme.typography.labelSmall, color = p.amberInk)
     }
 }
 
@@ -265,15 +266,15 @@ fun InputCard(input: InputRequest, onAnswer: (List<String>) -> Unit) {
     val p = Pal
     val picked = remember(input) { mutableStateListOf<String>() }
     var text by remember(input) { mutableStateOf("") }
-    Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.raised).border(1.dp, p.line, RoundedCornerShape(20.dp)).padding(16.dp)) {
+    Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface2.copy(alpha = if (p.dark) 0.6f else 0.55f)).padding(16.dp)) {
         Text(input.question, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(12.dp))
         when (input.kind) {
             "confirm" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 input.options.forEachIndexed { i, o ->
-                    Box(Modifier.weight(1f).clip(CircleShape).background(if (i == 0) p.text else p.surface2).pressable({ onAnswer(listOf(o)) })
-                        .padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text(o, style = MaterialTheme.typography.labelLarge, color = if (i == 0) p.bg else p.text)
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).pressable({ onAnswer(listOf(o)) }).clip(CircleShape)
+                        .background(if (i == 0) p.vivid else p.raised), contentAlignment = Alignment.Center) {
+                        Text(o, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = if (i == 0) Color.White else p.text)
                     }
                 }
             }
@@ -293,9 +294,9 @@ fun InputCard(input: InputRequest, onAnswer: (List<String>) -> Unit) {
                     Text(if (picked.isEmpty()) "Not selected" else "Selected ${picked.size}", style = MaterialTheme.typography.labelMedium, color = p.faint)
                     Spacer(Modifier.weight(1f))
                     Text("Skip", style = MaterialTheme.typography.labelLarge, color = p.dim, modifier = Modifier.clip(CircleShape).pressable({ onAnswer(listOf("Skip")) }).padding(10.dp))
-                    Box(Modifier.clip(CircleShape).background(if (picked.isEmpty()) p.surface2 else p.text)
-                        .pressable({ if (picked.isNotEmpty()) onAnswer(picked.toList()) }).padding(horizontal = 18.dp, vertical = 10.dp)) {
-                        Text("Continue", style = MaterialTheme.typography.labelLarge, color = if (picked.isEmpty()) p.faint else p.bg)
+                    Box(Modifier.clip(CircleShape).background(if (picked.isEmpty()) p.surface2 else p.vivid)
+                        .pressable({ if (picked.isNotEmpty()) onAnswer(picked.toList()) }).padding(horizontal = 18.dp, vertical = 12.dp)) {
+                        Text("Continue", style = MaterialTheme.typography.labelLarge, color = if (picked.isEmpty()) p.faint else Color.White)
                     }
                 }
             }
@@ -305,8 +306,8 @@ fun InputCard(input: InputRequest, onAnswer: (List<String>) -> Unit) {
                     BasicTextField(text, { text = it }, textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame))
                 }
                 Spacer(Modifier.size(8.dp))
-                Box(Modifier.clip(CircleShape).background(p.text).pressable({ if (text.isNotBlank()) onAnswer(listOf(text.trim())) })
-                    .padding(horizontal = 16.dp, vertical = 12.dp)) { Text("Send", color = p.bg, style = MaterialTheme.typography.labelLarge) }
+                Box(Modifier.clip(CircleShape).background(p.vivid).pressable({ if (text.isNotBlank()) onAnswer(listOf(text.trim())) })
+                    .padding(horizontal = 18.dp, vertical = 12.dp)) { Text("Send", color = Color.White, style = MaterialTheme.typography.labelLarge) }
             }
         }
     }
@@ -329,7 +330,7 @@ fun FileChip(f: FileRecord, onClick: () -> Unit) {
 @Composable
 fun FileBadge(ext: String, size: androidx.compose.ui.unit.Dp = 42.dp) {
     val color = when (ext) {
-        "docx" -> Color(0xFF2F6FE4); "xlsx" -> Color(0xFF1E9E5A); "pptx" -> Color(0xFFE5642A); "pdf" -> Color(0xFFD93A3A)
+        "docx" -> Color(0xFF2B5BD7); "xlsx" -> Color(0xFF13804A); "pptx" -> Color(0xFFD24E1B); "pdf" -> Color(0xFFC8262E)
         "csv" -> Color(0xFF16A394); "html" -> Color(0xFF8A5CF6); else -> Color(0xFF7A746E)
     }
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(color), contentAlignment = Alignment.Center) {

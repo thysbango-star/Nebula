@@ -41,8 +41,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -183,20 +185,21 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
 @Composable
 private fun TopBar(tab: Int, onTab: (Int) -> Unit, onHistory: () -> Unit, onSettings: () -> Unit, onNew: (() -> Unit)?, badge: Int) {
     val p = Pal
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RoundIcon(Icons.Rounded.Menu, "History", onHistory)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundIcon(Icons.Rounded.History, "Chats", onHistory)
         Spacer(Modifier.weight(1f))
-        // Segmented control with a sliding indicator.
+        // Glass segmented control; a white lens slides under the open section.
         val labels = listOf("Chat", "Tasks", "Files")
-        BoxWithConstraints(Modifier.width(228.dp).height(42.dp).clip(CircleShape).background(p.surface).border(1.dp, p.line, CircleShape).padding(4.dp)) {
+        BoxWithConstraints(Modifier.width(228.dp).height(44.dp).glass(CircleShape).padding(4.dp)) {
             val w = maxWidth / 3
             val x by animateDpAsState(w * tab, spring(dampingRatio = 0.72f, stiffness = 420f), label = "seg")
-            Box(Modifier.offset(x = x).width(w).fillMaxHeight().clip(CircleShape).background(p.text))
+            Box(Modifier.offset(x = x).width(w).fillMaxHeight().shadow(if (p.dark) 0.dp else 4.dp, CircleShape).clip(CircleShape).background(p.lens))
             Row(Modifier.fillMaxSize()) {
                 labels.forEachIndexed { i, l ->
                     Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).pressable({ onTab(i) }), contentAlignment = Alignment.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(l, style = MaterialTheme.typography.labelLarge, color = if (tab == i) p.bg else p.dim)
+                            Text(l, style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Medium),
+                                color = if (tab == i) p.blueInk else p.dim)
                             if (i == 1 && badge > 0) { Spacer(Modifier.width(4.dp)); Box(Modifier.size(7.dp).clip(CircleShape).background(p.warn)) }
                         }
                     }
@@ -205,15 +208,17 @@ private fun TopBar(tab: Int, onTab: (Int) -> Unit, onHistory: () -> Unit, onSett
         }
         Spacer(Modifier.weight(1f))
         AnimatedContent(onNew != null, label = "new") { show ->
-            if (show) RoundIcon(Icons.Rounded.Add, "New chat") { onNew?.invoke() } else RoundIcon(Icons.Rounded.Settings, "Settings", onSettings)
+            if (show) RoundIcon(Icons.Rounded.Add, "New chat") { onNew?.invoke() } else RoundIcon(Icons.Rounded.Tune, "Settings", onSettings)
         }
     }
 }
 
 @Composable
-private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) {
+fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) {
     val p = Pal
-    Icon(icon, desc, tint = p.text, modifier = Modifier.size(42.dp).clip(CircleShape).background(p.surface).border(1.dp, p.line, CircleShape).pressable(onClick).padding(10.dp))
+    Box(Modifier.size(44.dp).pressable(onClick).glass(CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = p.text, modifier = Modifier.size(22.dp))
+    }
 }
 
 @Composable
