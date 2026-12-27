@@ -1,0 +1,16 @@
+files/nebula:
+conversations.json
+demo
+files.json
+tasks.json
+
+files/nebula/demo:
+f1.docx
+f2.xlsx
+f3.pptx
+f4.pdf
+f5.csv
+f6.md
+
+shared_prefs:
+nebula.xml
