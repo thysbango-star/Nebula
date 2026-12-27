@@ -1,6 +1,6 @@
 --------- beginning of main
 --------- beginning of system
 --------- beginning of kernel
-12-27 17:02:30.764  7686  7686 I NebulaCloud: preview on API 30: drawn fallback
-12-27 17:02:54.012  7824  7824 I NebulaCloud: preview on API 30: drawn fallback
-12-27 17:03:00.252  7899  7899 I NebulaCloud: preview on API 30: drawn fallback
+12-27 17:12:28.765  7543  7543 I NebulaCloud: preview on API 30: drawn fallback
+12-27 17:12:50.719  7690  7690 I NebulaCloud: preview on API 30: drawn fallback
+12-27 17:12:57.692  7769  7769 I NebulaCloud: preview on API 30: drawn fallback
