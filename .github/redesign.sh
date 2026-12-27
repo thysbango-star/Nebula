@@ -99,13 +99,12 @@ tap_text "Tasks"
 shot 04-tasks 3
 tap_text "[Report] as a PDF"
 shot 05-task 3
-# Back out of the task and the Tasks page, one step at a time, without leaving Nebula.
-for n in 1 2 3; do
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
-  grep -q 'Ask Nebula' /tmp/ui.xml && ! grep -q 'Assign a task' /tmp/ui.xml && break
-  adb shell input keyevent 4; sleep 1.5
-done
-tap_text "N"
+# Reopen Nebula fresh (it opens on the recent chat), then Settings from the drawer's gear.
+adb shell am start -S -W -n "$PKG/.ui.MainActivity" >/dev/null
+sleep 5
+tap_text "Menu"
+sleep 2
+tap_text "Settings"
 shot 06-settings 3
 for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
   tap_text "Dusk" >/dev/null 2>&1 && break
@@ -113,7 +112,9 @@ for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
 done
 shot 07-theme-dusk 2
 adb shell input keyevent 4
-shot 08-home-dusk 3
+shot 08-chat-dusk 3
+tap_text "New chat"
+shot 08b-home-dusk 3
 adb shell cmd uimode night yes
 shot 09-home-dusk-dark 5
 adb shell cmd uimode night no
