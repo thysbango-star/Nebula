@@ -204,8 +204,8 @@ fun TaskDetail(
         }
         Spacer(Modifier.height(22.dp))
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (t.isActive) Action("Stop", p.redInk, onCancel)
-            if (t.status == TaskStatus.FAILED || t.status == TaskStatus.CANCELLED) Action("Try again", Color.White, onRetry, primary = true)
+            if (t.isActive) Action("Stop", p.redInk, onClick = onCancel)
+            if (t.status == TaskStatus.FAILED || t.status == TaskStatus.CANCELLED) Action("Try again", Color.White, primary = true, onClick = onRetry)
             if (t.status == TaskStatus.FAILED) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 Action("Report to Claude", p.text) {
@@ -213,8 +213,8 @@ fun TaskDetail(
                         (listOf("Summary: ${t.summary}", "Plan: ${t.plan.joinToString(" → ")}") + t.steps.takeLast(8).map { it.toString() }).joinToString("\n"))
                 }
             }
-            Action("Open chat", Color.White, onOpenChat, primary = t.status != TaskStatus.FAILED && t.status != TaskStatus.CANCELLED)
-            if (!t.isActive) Action("Delete", p.dim, onDelete)
+            Action("Open chat", Color.White, primary = t.status != TaskStatus.FAILED && t.status != TaskStatus.CANCELLED, onClick = onOpenChat)
+            if (!t.isActive) Action("Delete", p.dim, onClick = onDelete)
         }
         Spacer(Modifier.height(30.dp))
     }
@@ -226,7 +226,7 @@ fun TaskDetail(
     Spacer(Modifier.height(8.dp))
 }
 
-@Composable private fun Action(label: String, color: Color, onClick: () -> Unit, primary: Boolean = false) {
+@Composable private fun Action(label: String, color: Color, primary: Boolean = false, onClick: () -> Unit) {
     val p = Pal
     Box(Modifier.heightIn(min = 52.dp).pressable(onClick)
         .then(if (primary) Modifier.clip(CircleShape).background(p.vivid) else Modifier.glass(CircleShape, 6.dp))
