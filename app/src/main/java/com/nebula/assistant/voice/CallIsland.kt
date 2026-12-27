@@ -191,6 +191,16 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val under = rememberUnderlight(tone, s.level, reduced)
     val lite = remember { com.nebula.assistant.data.NebulaPrefs(ctx).lighterEffects }
+    // The clouds inside the pill, in the theme's colours (Android 13+; Lighter effects keeps the plain dark glass).
+    val cloudMood = when {
+        presence == Presence.ACTIVATION || presence == Presence.LISTENING -> CloudMood.LISTENING
+        presence == Presence.PROCESSING -> CloudMood.THINKING
+        presence == Presence.RESPONDING && s.phase == VoiceState.Phase.SPEAKING -> CloudMood.SPEAKING
+        else -> CloudMood.IDLE
+    }
+    val cloud = rememberCloud(cloudMood, s.level, reduced)
+    val cloudTheme = remember { com.nebula.assistant.ui.app.Themes.load(ctx) }.let { com.nebula.assistant.ui.app.Themes.selected.value }
+    val clouds = if (!lite && CloudEngine.gpu) CloudLayer(cloud, cloudTheme) else null
     val glowAmt by animateFloatAsState(when (liquidMood) { LiquidEngine.Mood.IDLE -> 0.25f; LiquidEngine.Mood.THINKING -> 0.75f; else -> 1f } *
         (if (presence == Presence.COMPACT) 0.5f else 1f), tween(450), label = "glow")
     val density = LocalDensity.current
@@ -213,7 +223,7 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             .graphicsLayer { translationY = drag.value + 12.dp.toPx() + (1f - e) * 26.dp.toPx(); alpha = shown * e }
             .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier),
             alpha = 0.75f * glowAmt * (1f - sheet), grain = 0f, soft = if (android.os.Build.VERSION.SDK_INT >= 31) 0f else 1f)
-        NightPill(corner, lift = sheet, light = under, lite = lite, modifier = Modifier
+        NightPill(corner, lift = sheet, light = under, lite = lite, clouds = clouds, sweep = if (e < 0.995f) -0.25f + e * 1.5f else -1f, modifier = Modifier
             .graphicsLayer {
                 alpha = shown * (e * 2.2f).coerceAtMost(1f)
                 translationY = drag.value + (1f - shown) * 18.dp.toPx() + (1f - e) * 26.dp.toPx()
@@ -308,9 +318,10 @@ private val MicBlue = Color(0xFF2B50A6)
  * warming to a dark graphite at the bottom, with a faint indigo rim on the sides and lower edge and a soft shadow.
  */
 @Composable
-private fun NightPill(corner: Dp, lift: Float = 0f, light: UnderlightState? = null, lite: Boolean = false, modifier: Modifier = Modifier,
-                      content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+private fun NightPill(corner: Dp, lift: Float = 0f, light: UnderlightState? = null, lite: Boolean = false, clouds: CloudLayer? = null, sweep: Float = -1f,
+                      modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     val shape = RoundedCornerShape(corner)
+    val shader = remember { if (clouds != null) CloudEngine.make() else null }
     Box(modifier
         .drawBehind {
             val r = corner.toPx()
@@ -328,7 +339,12 @@ private fun NightPill(corner: Dp, lift: Float = 0f, light: UnderlightState? = nu
         }
         .clip(shape)
         .drawBehind {
-            if (light != null) drawUnderlight(light, corner.toPx(), glass = 1f, lite = lite, alpha = 1f - lift)
+            if (clouds != null && shader != null) {
+                // Liquid Glass with clouds: the misty cloud is the pill's fill; the underlight's light sits on top of it.
+                clouds.state.t; clouds.state.level
+                drawRect(CloudEngine.brush(shader, size.width, size.height, 1, clouds.state, clouds.theme, sweep, 1f - lift))
+                if (light != null) drawUnderlight(light, corner.toPx(), glass = 0f, lite = lite, alpha = (1f - lift) * 0.85f)
+            } else if (light != null) drawUnderlight(light, corner.toPx(), glass = 1f, lite = lite, alpha = 1f - lift)
             // the + sheet lifts to a graphite glass
             if (light == null || lift > 0f) {
                 val top = androidx.compose.ui.graphics.lerp(PillTop, Color(0xFF26262B), lift)
@@ -460,3 +476,6 @@ private fun Chip(icon: ImageVector, label: String, pal: GlassPalette, clarity: F
         Text(label, color = Color.White, fontSize = 16.sp, maxLines = 1)
     }
 }
+
+/** The cloud engine's state and colours for one pill. */
+class CloudLayer(val state: CloudState, val theme: com.nebula.assistant.ui.app.NebulaTheme)

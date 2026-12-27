@@ -1,5 +1,17 @@
 package com.nebula.assistant.ui.app
 
+import androidx.compose.foundation.layout.width
+
+import androidx.compose.ui.semantics.selected
+
+import androidx.compose.ui.semantics.semantics
+
+import androidx.compose.ui.graphics.Brush
+
+import androidx.compose.foundation.layout.heightIn
+
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -78,15 +90,15 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
     var tick by remember { mutableStateOf(0) } // re-read toggles after changes
 
     Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Settings", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
-            Icon(Icons.Rounded.Close, "Close", tint = p.dim, modifier = Modifier.size(42.dp).clip(CircleShape).background(p.surface).pressable(a.close).padding(10.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", a.close)
         }
+        Text("Settings", style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp))
 
         Group("Gemini · Nebula's brain and voice", if (hasKey) "Connected" else "Not set up", if (hasKey) p.ok else p.warn) {
             Text("Nebula thinks, listens and speaks with Google's Gemini. Paste your key from aistudio.google.com (starts with AQ). It stays on this phone.", style = MaterialTheme.typography.bodySmall, color = p.dim)
             Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.bg).padding(14.dp)) {
                 if (key.isEmpty()) Text(if (hasKey) "Replace key…" else "AQ…", color = p.faint, style = MaterialTheme.typography.bodyMedium)
                 BasicTextField(key, { key = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
@@ -185,6 +197,10 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (v, l) -> Chip(l, theme == v) { theme = v; a.setTheme(v) } }
             }
+            Spacer(Modifier.height(16.dp))
+            Text("Theme", style = MaterialTheme.typography.labelLarge, color = p.dim)
+            Spacer(Modifier.height(10.dp))
+            ThemePicker()
         }
 
         Group("Permissions") {
@@ -365,7 +381,7 @@ private fun VoiceGroup(prefs: NebulaPrefs) {
             "eleven" -> {
                 Text("Clean, sophisticated voices from ElevenLabs. Paste your API key (elevenlabs.io → Profile → API keys); it stays on this phone. Nebula still thinks and searches with Gemini.",
                     style = MaterialTheme.typography.bodySmall, color = p.dim, modifier = Modifier.padding(top = 10.dp))
-                Box(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+                Box(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.bg).padding(14.dp)) {
                     if (eleven.isEmpty()) Text(if (prefs.elevenKey.isNotBlank()) "Key saved · paste to replace" else "ElevenLabs key", color = p.faint, style = MaterialTheme.typography.bodyMedium)
                     BasicTextField(eleven, { eleven = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
@@ -827,7 +843,7 @@ private fun NameCoach(prefs: NebulaPrefs) {
 
     Group("Name coach", if (prefs.nameSayAs.isNotBlank()) "Learned" else null, p.ok) {
         Text("Teach Nebula your name: say it 5 times so Nebula hears it right and says it the way you do.", style = MaterialTheme.typography.bodySmall, color = p.dim)
-        Box(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+        Box(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.bg).padding(14.dp)) {
             if (name.isEmpty()) Text("Your name, as you write it", color = p.faint, style = MaterialTheme.typography.bodyMedium)
             BasicTextField(name, { name = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text),
                 cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
@@ -849,7 +865,7 @@ private fun NameCoach(prefs: NebulaPrefs) {
                 Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     options.forEach { o -> Chip("▶ $o", chosen == o) { chosen = o; say(o) } }
                 }
-                Box(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+                Box(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.bg).padding(14.dp)) {
                     BasicTextField(chosen, { chosen = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text),
                         cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
                 }
@@ -883,15 +899,35 @@ private fun NameCoach(prefs: NebulaPrefs) {
 @Composable
 private fun Group(title: String, badge: String? = null, badgeColor: Color = Color.Unspecified, content: @Composable ColumnScope.() -> Unit) {
     val p = Pal
-    Spacer(Modifier.height(12.dp))
-    NCard(Modifier.fillMaxWidth(), color = p.raised) {
-        Column(Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                if (badge != null) Text(badge, style = MaterialTheme.typography.labelMedium, color = badgeColor)
+    Spacer(Modifier.height(18.dp))
+    Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = p.dim, modifier = Modifier.weight(1f))
+        if (badge != null) Text(badge, style = MaterialTheme.typography.labelMedium, color = badgeColor)
+    }
+    NCard(Modifier.fillMaxWidth(), color = p.raised, radius = 24.dp) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) { content() }
+    }
+}
+
+/** Settings › Theme: the colour family the orb, the call-up pill and every accent follow. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ThemePicker() {
+    val p = Pal
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val current = Themes.selected.value
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        NebulaTheme.values().forEach { t ->
+            val on = t == current
+            Row(Modifier.heightIn(min = 44.dp).pressable({ Themes.set(ctx, t) })
+                .then(if (on) Modifier.clip(CircleShape).background(p.blueTint).border(2.dp, t.vivid, CircleShape) else Modifier.glass(CircleShape, 4.dp))
+                .padding(start = 6.dp, end = 14.dp).semantics { selected = on },
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(30.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color.White, t.mist, t.vivid, t.deep),
+                    center = androidx.compose.ui.geometry.Offset(28f, 24f), radius = 90f)))
+                Spacer(Modifier.width(8.dp))
+                Text(t.label, style = MaterialTheme.typography.labelLarge, color = if (on) p.flame else p.text)
             }
-            Spacer(Modifier.height(8.dp))
-            content()
         }
     }
 }
@@ -902,11 +938,11 @@ fun Toggle(title: String, sub: String, value: Boolean, onChange: (Boolean) -> Un
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = p.dim)
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = p.dim)
         }
         Spacer(Modifier.size(10.dp))
-        Switch(value, onChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = p.flame, checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = p.faint, uncheckedTrackColor = p.surface2, uncheckedBorderColor = p.line))
+        Switch(value, onChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = p.vivid, checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = Color.White, uncheckedTrackColor = p.surface2, uncheckedBorderColor = Color.Transparent))
     }
 }
 
@@ -927,13 +963,14 @@ fun PermRow(perm: Perm, onAllow: () -> Unit) {
 @Composable
 fun Btn(label: String, primary: Boolean = false, onClick: () -> Unit) {
     val p = Pal
-    Box(Modifier.clip(CircleShape).background(if (primary) p.text else p.surface2).pressable(onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (primary) p.bg else p.text)
+    Box(Modifier.heightIn(min = 44.dp).pressable(onClick).clip(CircleShape).background(if (primary) p.vivid else p.surface2).padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (primary) Color.White else p.text)
     }
 }
 
 @Composable
-private fun sliderColors() = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Pal.flame, inactiveTrackColor = Pal.surface2)
+private fun sliderColors() = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Pal.vivid, inactiveTrackColor = Pal.surface2)
 
 
 /** Rovian Intelligence 26.4: the other providers, how Nebula picks models, and the Live voice. */
@@ -975,7 +1012,7 @@ private fun IntelligenceGroup(prefs: NebulaPrefs) {
             listOf("Charon", "Puck", "Kore", "Aoede", "Fenrir", "Leda", "Orus", "Zephyr").forEach { v -> Chip(v, selected = voice == v) { voice = v; prefs.liveVoice = v } }
         }
         Text("Live model", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.bg).padding(14.dp)) {
             BasicTextField(liveModel, { liveModel = it.trim(); prefs.liveModel = liveModel }, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
         }
@@ -994,7 +1031,7 @@ private fun KeyField(title: String, sub: String, has: Boolean, value: String, on
         Text(if (has) "Added" else "Not added", style = MaterialTheme.typography.labelMedium, color = if (has) p.ok else p.faint)
     }
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+        Box(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(p.bg).padding(14.dp)) {
             if (value.isEmpty()) Text(if (has) "Replace key…" else "Paste key", color = p.faint, style = MaterialTheme.typography.bodyMedium)
             BasicTextField(value, { onChange(it.trim()) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())

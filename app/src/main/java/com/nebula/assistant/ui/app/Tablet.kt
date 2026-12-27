@@ -73,10 +73,10 @@ import com.nebula.assistant.data.TaskStatus
  */
 internal val LocalTablet = compositionLocalOf { false }
 
-internal val TCard = Color(0xFF121212)
-internal val TRow = Color(0xFF242424)
-internal val TBlue = Color(0xFF2F6BFF)
-private val TDim = Color(0xFF9B9B9B)
+internal val TCard: Color @Composable get() = if (Pal.dark) Color(0xFF161514) else Color.White
+internal val TRow: Color @Composable get() = if (Pal.dark) Color(0xFF262523) else Color(0xFFEDEBE7)
+internal val TBlue: Color @Composable get() = Pal.vivid
+private val TDim: Color @Composable get() = Pal.dim
 
 @Composable
 internal fun isTabletLayout(): Boolean {
@@ -104,9 +104,9 @@ internal fun TabletSidebar(name: String, list: List<Conversation>, current: Stri
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (searching) BasicTextField(query, { query = it }, singleLine = true, cursorBrush = SolidColor(TBlue),
-                        textStyle = MaterialTheme.typography.titleMedium.copy(color = Color.White, fontSize = 18.sp), modifier = Modifier.weight(1f))
-                    else Text("Nebula", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "Close search" else "Search chats", tint = Color.White,
+                        textStyle = MaterialTheme.typography.titleMedium.copy(color = Pal.text, fontSize = 18.sp), modifier = Modifier.weight(1f))
+                    else Text("Nebula", color = Pal.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "Close search" else "Search chats", tint = Pal.text,
                         modifier = Modifier.size(42.dp).clip(CircleShape).background(TRow).pressable({ searching = !searching; if (!searching) query = "" }).padding(10.dp))
                 }
             }
@@ -127,7 +127,7 @@ internal fun TabletSidebar(name: String, list: List<Conversation>, current: Stri
             items(shown, key = { it.id }) { c ->
                 var menu by remember { mutableStateOf(false) }
                 Box {
-                    Text(c.title.ifBlank { "New chat" }, color = Color.White.copy(alpha = if (c.id == current) 1f else 0.88f), fontSize = 16.sp,
+                    Text(c.title.ifBlank { "New chat" }, color = Pal.text.copy(alpha = if (c.id == current) 1f else 0.88f), fontSize = 16.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .then(if (c.id == current) Modifier.background(TRow) else Modifier)
@@ -151,7 +151,7 @@ internal fun TabletSidebar(name: String, list: List<Conversation>, current: Stri
                 Text("Chat", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.weight(1f))
-            Box(Modifier.size(46.dp).clip(CircleShape).background(Color(0xFFA142C4)).pressable(onAccount), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(46.dp).clip(CircleShape).background(Pal.vivid).pressable(onAccount), contentAlignment = Alignment.Center) {
                 Text(name.trim().take(1).uppercase().ifBlank { "N" }, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -162,9 +162,9 @@ internal fun TabletSidebar(name: String, list: List<Conversation>, current: Stri
 private fun NavRow(icon: ImageVector, label: String, trailing: String? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).pressable(onClick).padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = Pal.text, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(14.dp))
-        Text(label, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(label, color = Pal.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (trailing != null) Text(trailing, color = TDim, fontSize = 13.sp)
     }
 }
@@ -180,17 +180,17 @@ internal fun TabletHeader(mode: String, liveOn: Boolean, badge: Int, onMenu: () 
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) {
-            Icon(Icons.Rounded.Menu, "Sidebar", tint = Color.White, modifier = Modifier.size(48.dp).clip(CircleShape).background(TRow).pressable(onMenu).padding(12.dp))
+            Icon(Icons.Rounded.Menu, "Sidebar", tint = Pal.text, modifier = Modifier.size(48.dp).clip(CircleShape).background(TRow).pressable(onMenu).padding(12.dp))
             if (badge > 0) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(10.dp).clip(CircleShape).background(Color(0xFFF5A524)))
         }
         Box(Modifier.align(Alignment.Center)) {
             Row(Modifier.clip(CircleShape).background(TRow).pressable({ open = true }).padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFF6E9BFF), modifier = Modifier.size(17.dp))
+                Icon(Icons.Rounded.AutoAwesome, null, tint = Pal.flame, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(when (mode) { "fast" -> "Nebula Fast"; "reasoning" -> "Nebula Think"; else -> "Nebula Auto" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(when (mode) { "fast" -> "Nebula Fast"; "reasoning" -> "Nebula Think"; else -> "Nebula Auto" }, color = Pal.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Pal.text.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
             }
             DropdownMenu(open, { open = false }) {
                 listOf("auto" to "Auto · picks the right model", "fast" to "Fast · quickest replies", "reasoning" to "Think · deeper reasoning").forEach { (k, l) ->
@@ -207,7 +207,7 @@ internal fun TabletHeader(mode: String, liveOn: Boolean, badge: Int, onMenu: () 
                 }
                 Spacer(Modifier.width(8.dp))
             }
-            Icon(Icons.Rounded.Edit, "New chat", tint = Color.White, modifier = Modifier.size(48.dp).clip(CircleShape).background(TRow).pressable(onNew).padding(13.dp))
+            Icon(Icons.Rounded.Edit, "New chat", tint = Pal.text, modifier = Modifier.size(48.dp).clip(CircleShape).background(TRow).pressable(onNew).padding(13.dp))
         }
     }
 }
@@ -230,8 +230,8 @@ internal fun TabletHome(hasKey: Boolean, onSetup: () -> Unit, onPrefill: (String
 @Composable
 private fun TabletSuggestion(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(Modifier.clip(RoundedCornerShape(14.dp)).pressable(onClick).padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = Pal.text.copy(alpha = 0.9f), modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(14.dp))
-        Text(label, color = Color.White, fontSize = 17.sp)
+        Text(label, color = Pal.text, fontSize = 17.sp)
     }
 }

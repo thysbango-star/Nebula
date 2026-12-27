@@ -26,12 +26,65 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import com.nebula.assistant.rovian.CoinState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import com.nebula.assistant.voice.CloudEngine
+import com.nebula.assistant.voice.CloudMood
+import com.nebula.assistant.voice.drawCloudSphereFallback
+import com.nebula.assistant.voice.rememberCloud
+import com.nebula.assistant.voice.rememberReducedMotion
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The Nebula orb: a dark glass sphere holding a burst of light. It shows what COIN is doing —
+ * The cloud orb: a sphere of misty cloud in the theme's colours. It floats and breathes at rest; listening and
+ * speaking stir the clouds with the voice, thinking swirls them faster with a touch of violet. Android 13+ draws
+ * real cloud with the cloud engine's shader; Android 10–12 draw soft blobs of the same colours.
+ */
+@Composable
+fun CloudOrb(size: Dp, modifier: Modifier = Modifier, coin: CoinState = CoinState.IDLE, level: Float = 0f, glow: Boolean = size >= 120.dp) {
+    val p = Pal
+    val theme = p.theme
+    val reduced = rememberReducedMotion()
+    val mood = when (coin) {
+        CoinState.LISTENING -> CloudMood.LISTENING
+        CoinState.THINKING, CoinState.TOOL_EXECUTION -> CloudMood.THINKING
+        CoinState.RESPONDING -> CloudMood.SPEAKING
+        else -> CloudMood.IDLE
+    }
+    val st = rememberCloud(mood, level, reduced)
+    val shader = remember { CloudEngine.make() }
+    val t = rememberInfiniteTransition(label = "orbFloat")
+    val breathe by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "breathe")
+    val float by t.animateFloat(0f, 1f, infiniteRepeatable(tween(3000), RepeatMode.Reverse), label = "float")
+    val b = if (reduced) 0f else breathe
+    val f = if (reduced) 0f else float
+    Box(modifier.size(if (glow) size * 1.6f else size), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        if (glow) Canvas(Modifier.size(size * 1.6f).graphicsLayer {
+            val k = 1f + 0.08f * b + 0.1f * st.level; scaleX = k; scaleY = k; alpha = 0.85f + 0.15f * b
+        }) {
+            val c = Offset(this.size.width / 2, this.size.height / 2)
+            val r = this.size.minDimension / 2
+            drawCircle(Brush.radialGradient(listOf(theme.vivid.copy(alpha = if (p.dark) 0.45f else 0.26f), theme.vivid.copy(alpha = 0f)), c, r), r, c)
+        }
+        Canvas(Modifier.size(size).graphicsLayer {
+            translationY = -6.dp.toPx() * f * (size.value / 200f)
+            val k = 1f + 0.06f * st.level; scaleX = k; scaleY = k
+        }) {
+            st.t; st.level
+            if (shader != null) drawRect(CloudEngine.brush(shader, this.size.width, this.size.height, 0, st, theme))
+            else drawCloudSphereFallback(st, theme)
+        }
+    }
+}
+
+/** The app's shell: the theme's own palette (3.6 forced the dark aurora palette here). */
+@Composable
+fun ThemeShell(content: @Composable () -> Unit) = content()
+
+/**
+ * The Nebula orb (3.6): a dark glass sphere holding a burst of light. It shows what COIN is doing —
  * slow drift at rest, a quicker spin while thinking, a pulse with the voice while speaking, rings while listening.
  */
 @Composable
@@ -103,12 +156,10 @@ fun Backdrop(modifier: Modifier = Modifier, glowY: Float = 0.18f, aurora: Boolea
                 blob(w * (0.02f + d * 0.03f), h * (0.52f - d * 0.02f), w * 0.62f, Color(0xFFFAF7F2), 1f)
                 blob(w * 1.10f, h * (0.40f - d * 0.03f), w * 0.85f, Color(0xFF000000), 1f)
                 if (dim > 0f) drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = dim * 0.85f), Color.Black.copy(alpha = dim), Color.Black.copy(alpha = dim * 0.9f))))
-            } else if (p.dark) {
-                drawRect(Brush.verticalGradient(listOf(Color(0xFF1A1A1E), Color(0xFF0B0B0D))))
-                blob(w / 2, h * glowY, w * 0.9f, Color(0xFF4A4A52), 0.5f)
             } else {
-                drawRect(Brush.verticalGradient(listOf(Color(0xFFF7F7F8), Color(0xFFE6E6EA))))
-                blob(w / 2, h * glowY, w * 0.85f, Color.White, 1f)
+                // The signature ground: warm white or near-black, with the faintest glow of the theme's colour.
+                drawRect(p.bg)
+                blob(w / 2, h * glowY, w * 0.9f, p.vivid, if (p.dark) 0.10f else 0.06f)
             }
         }
         content()

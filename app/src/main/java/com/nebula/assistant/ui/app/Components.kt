@@ -1,6 +1,8 @@
 package com.nebula.assistant.ui.app
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -59,6 +61,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -85,7 +93,17 @@ fun Modifier.pressable(onClick: () -> Unit, enabled: Boolean = true): Modifier =
     this.graphicsLayer { scaleX = s; scaleY = s }.clickable(source, indication = null, enabled = enabled, onClick = onClick)
 }
 
-/** The warm, drifting glow behind Nebula's home and onboarding (amber → orange → red). */
+/** Liquid Glass: a soft shadow, a fill that is brighter at the top, and light catching the top edge. */
+fun Modifier.glass(shape: Shape, elevation: Dp = 10.dp): Modifier = composed {
+    val p = Pal
+    this.shadow(elevation, shape, ambientColor = Color.Black.copy(alpha = if (p.dark) 0.5f else 0.10f),
+        spotColor = Color.Black.copy(alpha = if (p.dark) 0.6f else 0.16f))
+        .clip(shape)
+        .background(Brush.verticalGradient(listOf(p.glassTop, p.glassBottom)))
+        .border(1.dp, Brush.verticalGradient(listOf(p.edgeTop, p.edgeBottom)), shape)
+}
+
+/** The breathing glow behind Nebula's onboarding (now in the orb's blues). */
 @Composable
 fun EmberGlow(modifier: Modifier, intensity: Float = 1f, energy: Float = 0f) {
     val t = rememberInfiniteTransition(label = "glow")
@@ -106,76 +124,117 @@ fun EmberGlow(modifier: Modifier, intensity: Float = 1f, energy: Float = 0f) {
     }
 }
 
-/** Nebula's mark: a warm orb with an orbit ring. */
+/** Nebula's mark: the electric-blue orb, its sheen turning (fast while Nebula works). */
 @Composable
 fun NebulaMark(size: Dp, modifier: Modifier = Modifier, spinning: Boolean = false) {
-    // The 2027 mark in the brand colours; "spinning" (working) makes it breathe.
     val t = rememberInfiniteTransition(label = "mark")
-    val k by t.animateFloat(1f, if (spinning) 0.86f else 1f, infiniteRepeatable(tween(700, easing = LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "k")
-    NebulaLogoMark(size, modifier.graphicsLayer { scaleX = k; scaleY = k }, gradient = true)
+    val rot by t.animateFloat(0f, 360f, infiniteRepeatable(tween(if (spinning) 1400 else 9000, easing = LinearEasing)), label = "r")
+    Canvas(modifier.size(size)) { drawOrb(rot) }
 }
 
-@Suppress("unused")
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.rotateRing(c: Offset, r: Float, rot: Float, color: Color) {
-    val stroke = Stroke(r * 0.09f, cap = StrokeCap.Round)
-    rotate(-18f, c) {
-        drawOval(color.copy(alpha = 0.95f), topLeft = Offset(c.x - r * 0.95f, c.y - r * 0.3f),
-            size = androidx.compose.ui.geometry.Size(r * 1.9f, r * 0.6f), style = stroke)
-        val ang = Math.toRadians(rot.toDouble())
-        drawCircle(Color.White, r * 0.08f, Offset(c.x + cos(ang).toFloat() * r * 0.95f, c.y + sin(ang).toFloat() * r * 0.3f))
+/** The big orb on Home: floats, breathes and glows. */
+@Composable
+fun HomeOrb(size: Dp, modifier: Modifier = Modifier, energy: Float = 0f) {
+    val p = Pal
+    val t = rememberInfiniteTransition(label = "orb")
+    val rot by t.animateFloat(0f, 360f, infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "rot")
+    val breathe by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "breathe")
+    val float by t.animateFloat(0f, 1f, infiniteRepeatable(tween(3000), RepeatMode.Reverse), label = "float")
+    Box(modifier.size(size * 1.6f), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(size * 1.6f).graphicsLayer {
+            val s = 1f + 0.08f * breathe + 0.1f * energy; scaleX = s; scaleY = s; alpha = 0.85f + 0.15f * breathe
+        }) {
+            val c = Offset(this.size.width / 2, this.size.height / 2)
+            val r = this.size.minDimension / 2
+            drawCircle(Brush.radialGradient(listOf(p.vivid.copy(alpha = if (p.dark) 0.45f else 0.26f), p.vivid.copy(alpha = 0f)), c, r), r, c)
+        }
+        Canvas(Modifier.size(size).graphicsLayer { translationY = -6.dp.toPx() * float }) { drawOrb(rot) }
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOrb(rot: Float) {
+    val c = Offset(size.width / 2, size.height / 2)
+    val r = size.minDimension / 2
+    drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFFA8C6FF), Color(0xFF1F6BFF), Color(0xFF0B2C96)),
+        c + Offset(-r * 0.32f, -r * 0.44f), r * 1.55f), r, c)
+    // The sheen: a slow sweep of light across the sphere.
+    rotate(rot, c) {
+        drawCircle(Brush.sweepGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.30f), Color.Transparent,
+            Color(0xFF8CB4FF).copy(alpha = 0.32f), Color.Transparent), c), r, c)
+    }
+    // Depth at the lower right, and the specular highlight at the upper left.
+    drawCircle(Brush.radialGradient(listOf(Color.Transparent, Color(0xFF041250).copy(alpha = 0.45f)), c + Offset(-r * 0.2f, -r * 0.25f), r * 1.2f), r, c)
+    val h = c + Offset(-r * 0.36f, -r * 0.5f)
+    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.6f), Color.White.copy(alpha = 0f)), h, r * 0.34f), r * 0.34f, h)
 }
 
 @Composable
 fun NCard(modifier: Modifier = Modifier, color: Color = Pal.surface, radius: Dp = 26.dp, onClick: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
+    val p = Pal
     val shape = RoundedCornerShape(radius)
-    Box(modifier.then(if (onClick != null) Modifier.pressable(onClick) else Modifier).clip(shape).background(color)
-        .border(1.dp, Pal.line, shape), content = content)
+    val glassy = color == p.surface || color == p.raised
+    Box(modifier.then(if (onClick != null) Modifier.pressable(onClick) else Modifier)
+        .then(if (glassy) Modifier.glass(shape) else Modifier.clip(shape).background(color).border(1.dp, p.line, shape)), content = content)
 }
 
 @Composable
 fun Chip(label: String, selected: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
     val p = Pal
-    val bg by animateColorAsState(if (selected) p.text else p.surface, tween(250), label = "chipBg")
-    val fg by animateColorAsState(if (selected) p.bg else p.text, tween(250), label = "chipFg")
-    Row(Modifier.pressable(onClick).clip(CircleShape).background(bg).border(1.dp, if (selected) Color.Transparent else p.line, CircleShape)
-        .padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) { Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
+    val fg by animateColorAsState(if (selected) Color.White else p.text, tween(250), label = "chipFg")
+    val shape = CircleShape
+    Row(Modifier.pressable(onClick).heightIn(min = 40.dp)
+        .then(if (selected) Modifier.shadow(8.dp, shape, spotColor = p.vivid.copy(alpha = 0.6f)).clip(shape).background(p.vivid) else Modifier.glass(shape, 6.dp))
+        .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, null, tint = if (selected) Color.White else p.flame, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
         Text(label, color = fg, style = MaterialTheme.typography.labelLarge)
     }
 }
 
-/** The ask bar: text + mode chip + mic + send. */
+/** A small status pill: In progress (blue), Needs you (amber), Done (green), Failed (red). */
+@Composable
+fun StatusChip(status: TaskStatus) {
+    val p = Pal
+    val (bg, fg) = when (status) {
+        TaskStatus.IN_PROGRESS -> p.blueTint to p.blueInk
+        TaskStatus.REQUIRES_INPUT -> p.amberTint to p.amberInk
+        TaskStatus.COMPLETED -> p.greenTint to p.greenInk
+        TaskStatus.FAILED -> p.redTint to p.redInk
+        TaskStatus.CANCELLED -> p.surface2 to p.dim
+    }
+    val label = if (status == TaskStatus.COMPLETED) "Done" else statusLabel(status)
+    Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = fg,
+        modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 10.dp, vertical = 5.dp))
+}
+
+/** The ask bar: one glass pill. The blue button talks to Nebula, turns into Send as you type, and Stop while it works. */
 @Composable
 fun AskBar(
     value: String, onChange: (String) -> Unit, onSend: () -> Unit, onMic: () -> Unit,
-    busy: Boolean, onStop: () -> Unit, placeholder: String = "Ask Nebula anything…", modifier: Modifier = Modifier,
+    busy: Boolean, onStop: () -> Unit, placeholder: String = "Ask Nebula", modifier: Modifier = Modifier,
 ) {
     val p = Pal
-    NCard(modifier.fillMaxWidth(), color = p.raised, radius = 28.dp) {
-        Column(Modifier.padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 10.dp)) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 24.dp)) {
-                if (value.isEmpty()) Text(placeholder, color = p.faint, style = MaterialTheme.typography.bodyLarge)
-                BasicTextField(value, onChange, textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.text),
-                    cursorBrush = SolidColor(p.flame), maxLines = 5, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.clip(CircleShape).border(1.dp, p.line, CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(p.gradient))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Agent", style = MaterialTheme.typography.labelMedium, color = p.dim)
-                }
-                Spacer(Modifier.weight(1f))
-                Icon(Icons.Rounded.Mic, "Talk", tint = p.dim, modifier = Modifier.size(38.dp).clip(CircleShape).pressable(onMic).padding(8.dp))
-                Spacer(Modifier.width(6.dp))
-                val canSend = value.isNotBlank()
-                Box(Modifier.size(38.dp).clip(CircleShape).background(if (busy) p.text else if (canSend) p.text else p.surface2)
-                    .pressable({ if (busy) onStop() else if (canSend) onSend() }), contentAlignment = Alignment.Center) {
-                    Icon(if (busy) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.ArrowForward, if (busy) "Stop" else "Send",
-                        tint = if (busy || canSend) p.bg else p.faint, modifier = Modifier.size(18.dp))
-                }
+    val shape = RoundedCornerShape(32.dp)
+    Row(modifier.fillMaxWidth().heightIn(min = 64.dp).glass(shape, 14.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            if (value.isEmpty()) Text(placeholder, color = p.faint, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp))
+            BasicTextField(value, onChange, textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.text, fontSize = 17.sp),
+                cursorBrush = SolidColor(p.flame), maxLines = 5, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
+        }
+        Spacer(Modifier.width(8.dp))
+        val canSend = value.isNotBlank()
+        val mode = when { busy -> 2; canSend -> 1; else -> 0 }
+        val circle = CircleShape
+        Box(Modifier.size(48.dp).pressable({ when (mode) { 2 -> onStop(); 1 -> onSend(); else -> onMic() } })
+            .shadow(10.dp, circle, spotColor = p.vivid.copy(alpha = 0.7f)).clip(circle)
+            .background(if (mode == 2) p.text else p.vivid), contentAlignment = Alignment.Center) {
+            AnimatedContent(mode, transitionSpec = {
+                (fadeIn(tween(160)) + scaleIn(initialScale = 0.6f)) togetherWith (fadeOut(tween(120)) + scaleOut(targetScale = 0.6f))
+            }, label = "askBtn") { m ->
+                Icon(when (m) { 2 -> Icons.Rounded.Stop; 1 -> Icons.Rounded.ArrowUpward; else -> Icons.Rounded.GraphicEq },
+                    when (m) { 2 -> "Stop"; 1 -> "Send"; else -> "Talk to Nebula" },
+                    tint = if (m == 2) p.bg else Color.White, modifier = Modifier.size(24.dp))
             }
         }
     }
@@ -199,8 +258,9 @@ fun kindStyle(kind: String): KindStyle {
 @Composable
 fun KindIcon(kind: String, size: Dp = 44.dp) {
     val s = kindStyle(kind)
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(s.color), contentAlignment = Alignment.Center) {
-        Icon(s.icon, null, tint = Color.White, modifier = Modifier.size(size * 0.48f))
+    val p = Pal
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.35f)).background(p.blueTint), contentAlignment = Alignment.Center) {
+        Icon(s.icon, null, tint = p.blueInk, modifier = Modifier.size(size * 0.5f))
     }
 }
 
@@ -230,6 +290,32 @@ fun StatusMark(status: TaskStatus, progress: Float, size: Dp = 26.dp) {
                 Icon(Icons.Rounded.Close, "Failed", tint = Color.White, modifier = Modifier.size(size * 0.6f))
             }
             TaskStatus.CANCELLED -> Box(Modifier.size(size).clip(CircleShape).border(2.dp, p.faint, CircleShape))
+        }
+    }
+}
+
+/** A step's mark: tick (verified), amber "!" (done but not confirmed), spinner, cross, or an empty ring. */
+@Composable
+fun StepMark(status: com.nebula.assistant.data.StepStatus, verified: Boolean, size: Dp = 24.dp) {
+    val p = Pal
+    val t = rememberInfiniteTransition(label = "step")
+    val spin by t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "spin")
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        when (status) {
+            com.nebula.assistant.data.StepStatus.DONE -> Box(Modifier.size(size).clip(CircleShape).background(if (verified) p.greenTint else p.amberTint),
+                contentAlignment = Alignment.Center) {
+                Icon(if (verified) Icons.Rounded.Check else Icons.Rounded.PriorityHigh, if (verified) "Verified" else "Not confirmed",
+                    tint = if (verified) p.greenInk else p.amberInk, modifier = Modifier.size(size * 0.6f))
+            }
+            com.nebula.assistant.data.StepStatus.FAILED -> Box(Modifier.size(size).clip(CircleShape).background(p.redTint), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, "Failed", tint = p.redInk, modifier = Modifier.size(size * 0.6f))
+            }
+            com.nebula.assistant.data.StepStatus.RUNNING -> Canvas(Modifier.size(size * 0.84f)) {
+                val w = 2.5.dp.toPx()
+                drawArc(p.blueTint, 0f, 360f, false, style = Stroke(w))
+                drawArc(p.blueInk, spin, 90f, false, style = Stroke(w, cap = StrokeCap.Round))
+            }
+            else -> Box(Modifier.size(size * 0.84f).clip(CircleShape).border(2.dp, p.line, CircleShape))
         }
     }
 }

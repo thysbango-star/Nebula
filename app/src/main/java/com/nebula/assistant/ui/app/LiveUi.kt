@@ -185,8 +185,8 @@ fun LiveScreen(prefs: NebulaPrefs, start: String, conversation: String, onClose:
                     !Live.available(prefs) -> Notice("Nebula Live needs a Gemini key", "Live talks with Google's Gemini Live model. Add your Gemini API key in Settings › Rovian Intelligence.", "Open Settings", Modifier.align(Alignment.Center)) { onClose(); onSettings() }
                     phase == Live.Phase.ERROR -> Notice("Live stopped", error, "Settings", Modifier.align(Alignment.Center)) { Live.stop(); onClose(); onSettings() }
                     nebulaSaid.isNullOrBlank() && youSaid.isNullOrBlank() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        NebulaOrb(34.dp, state = coin)
-                        Spacer(Modifier.height(14.dp))
+                        CloudOrb(180.dp, coin = coin, level = maxOf(level, if (muted) 0f else mic * 0.8f))
+                        Spacer(Modifier.height(4.dp))
                         Text("Your move, $first!", color = Color.White, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp), textAlign = TextAlign.Center)
                         Text(if (phase == Live.Phase.LIVE) "Just start talking" else "Connecting to Nebula…", color = Color.White.copy(alpha = 0.55f),
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))

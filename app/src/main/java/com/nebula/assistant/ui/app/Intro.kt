@@ -106,7 +106,7 @@ fun Intro(onDone: () -> Unit) {
 private fun Art(kind: Int) {
     when (kind) {
         0 -> NebulaLogoMark(150.dp, gradient = true)
-        1 -> Box(contentAlignment = Alignment.Center) { NebulaOrb(150.dp, state = CoinState.LISTENING, level = 0.4f) }
+        1 -> Box(contentAlignment = Alignment.Center) { CloudOrb(150.dp, coin = CoinState.LISTENING, level = 0.4f) }
         2 -> Canvas(Modifier.size(220.dp)) {
             val c = Offset(size.width / 2, size.height / 2)
             for (k in 0 until 5) drawCircle(Color.White.copy(alpha = 0.10f + k * 0.05f), size.minDimension / 2 * (1f - k * 0.17f), c, style = Stroke(2f + k))

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nebula tasks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&amp;display=swap">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+a{color:inherit;text-decoration:none}
+@keyframes nb-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes nb-breathe{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.08);opacity:1}}
+.nb-press{transition:transform .35s cubic-bezier(.3,1.25,.45,1)}
+.nb-press:active{transform:scale(.97)}
+.nb-scroll{scrollbar-width:none}
+.nb-scroll::-webkit-scrollbar{display:none}
+@media (prefers-reduced-motion: reduce){.nb-anim{animation:none!important}.nb-press,.nb-knob{transition:none!important}}
+</style>
+</helmet>
+<div style="{{vars}} width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+<div style="position: absolute; left: 20px; right: 20px; top: 54px; display: flex; align-items: center; justify-content: space-between; z-index: 3"><a href="Chat.dc.html" aria-label="Chats" style="width: 44px; height: 44px; border-radius: 22px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--ink); background: var(--glass); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); box-shadow: var(--glass-edge)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg></a><nav aria-label="Sections" style="position: relative; width: 228px; height: 44px; box-sizing: border-box; padding: 4px; border-radius: 22px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--glass); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); box-shadow: var(--glass-edge)"><span aria-hidden="true" style="position: absolute; left: 77px; top: 4px; width: 73px; height: 36px; border-radius: 18px; background: var(--lens); box-shadow: var(--lens-edge)"></span><a href="Main.dc.html" style="position: relative; display: flex; align-items: center; justify-content: center; font-size: 14px; color: var(--ink2); font-weight: 500">Chat</a><a href="Tasks.dc.html" aria-current="page" style="position: relative; display: flex; align-items: center; justify-content: center; font-size: 14px; color: var(--accent); font-weight: 600">Tasks</a><a href="Files.dc.html" style="position: relative; display: flex; align-items: center; justify-content: center; font-size: 14px; color: var(--ink2); font-weight: 500">Files</a></nav><a href="Settings.dc.html" aria-label="Settings" style="width: 44px; height: 44px; border-radius: 22px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--ink); background: var(--glass); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); box-shadow: var(--glass-edge)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"></path><circle cx="15.5" cy="7" r="2.3"></circle><circle cx="9.5" cy="17" r="2.3"></circle></svg></a></div><div role="group" aria-label="Filter" class="nb-scroll" style="position: absolute; left: 0; right: 0; top: 118px; padding: 0 20px; display: flex; gap: 8px; overflow-x: auto"><sc-for list="{{ filters }}" as="f" hint-placeholder-count="4"><button type="button" class="nb-press" onClick="{{ f.pick }}" aria-pressed="{{ f.on }}" style="height: 40px; padding: 0 16px; border: 0; border-radius: 20px; flex-shrink: 0; font-size: 14px; font-weight: 600; cursor: pointer; color: {{ f.ink }}; background: {{ f.bg }}; box-shadow: {{ f.edge }}">{{ f.label }}</button></sc-for></div><div class="nb-scroll" style="position: absolute; left: 0; right: 0; top: 172px; bottom: 0; overflow-y: auto; padding: 0 16px 120px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px"><sc-for list="{{ tasks }}" as="t" hint-placeholder-count="5"><a href="Task.dc.html" class="nb-press" style="padding: 14px 16px; border-radius: 24px; display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; background: var(--glass); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); box-shadow: var(--glass-edge)"><div style="display: flex; align-items: center; gap: 12px"><span style="width: 40px; height: 40px; border-radius: 14px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--accent); background: var(--blue-bg)"><sc-if value="{{ t.is_msg }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 18.5V7a2.5 2.5 0 0 1 2.5-2.5h9A2.5 2.5 0 0 1 19 7v6.5a2.5 2.5 0 0 1-2.5 2.5H9z"></path></svg></sc-if><sc-if value="{{ t.is_sheet }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4.5" width="16" height="15" rx="3"></rect><path d="M4 9.5h16M4 14.5h16M10 4.5v15"></path></svg></sc-if><sc-if value="{{ t.is_screen }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="3"></rect><path d="M10.5 18.5h3"></path></svg></sc-if><sc-if value="{{ t.is_doc }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l4 4v13H7a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 7 3.5z"></path><path d="M14 3.5v4h4M9 13h6M9 16.5h4"></path></svg></sc-if><sc-if value="{{ t.is_phone }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h3l1.5 4-2 1.5a11 11 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16.5 16.5 0 0 1 4.5 5.5a2 2 0 0 1 2-2z"></path></svg></sc-if></span><span style="flex: 1; min-width: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ t.title }}</span><span style="height: 26px; padding: 0 10px; border-radius: 13px; display: inline-flex; align-items: center; flex-shrink: 0; font-size: 12px; font-weight: 600; background: {{ t.chipBg }}; color: {{ t.chipInk }}">{{ t.label }}</span></div><sc-if value="{{ t.running }}" hint-placeholder-val="{{ false }}"><div role="progressbar" aria-label="Progress" aria-valuenow="{{ t.pct }}" aria-valuemin="0" aria-valuemax="100" style="height: 6px; border-radius: 3px; background: var(--chip); overflow: hidden"><div style="height: 100%; width: {{ t.pctW }}; border-radius: 3px; background: #1F6BFF"></div></div></sc-if></a></sc-for><sc-if value="{{ none }}" hint-placeholder-val="{{ false }}"><p style="margin: 48px 0 0; text-align: center; font-size: 16px; color: var(--ink2)">No tasks here</p></sc-if></div><a href="Main.dc.html" class="nb-press" aria-label="New task" style="position: absolute; right: 20px; bottom: 34px; width: 60px; height: 60px; border-radius: 30px; display: flex; align-items: center; justify-content: center; z-index: 4; color: #FFFFFF; background: #1F6BFF; box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 8px 20px -6px rgba(31,107,255,.7)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {"filter": "all"}; }
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const L = '--bg:#F2F1EF;--ink:#141312;--ink2:#6B6560;--accent:#1A5CE6;--chip:rgba(20,19,18,.06);--hair:rgba(20,19,18,.08);--glow:rgba(31,107,255,.26);--lens:rgba(255,255,255,.92);--lens-edge:inset 0 1px 0 #FFFFFF,0 4px 12px rgba(20,19,18,.10);--glass:linear-gradient(160deg,rgba(255,255,255,.78),rgba(255,255,255,.46));--glass-edge:inset 1.5px 1.5px 0 rgba(255,255,255,.95),inset -1px -1px 0 rgba(255,255,255,.5),inset 0 0 0 1px rgba(255,255,255,.55),0 12px 32px -10px rgba(20,19,18,.20),0 1px 3px rgba(20,19,18,.06);--blue-bg:rgba(31,107,255,.12);--blue-ink:#1A5CE6;--amber-bg:rgba(230,120,20,.15);--amber-ink:#9A4A00;--green-bg:rgba(20,150,80,.14);--green-ink:#0F6B3A;--red-bg:rgba(220,50,40,.12);--red-ink:#B42318;--knob:#FFFFFF;';
+    const D = '--bg:#0D0C0B;--ink:#F5F2EF;--ink2:#A39D97;--accent:#5C93FF;--chip:rgba(255,255,255,.10);--hair:rgba(255,255,255,.10);--glow:rgba(31,107,255,.45);--lens:rgba(255,255,255,.16);--lens-edge:inset 0 1px 0 rgba(255,255,255,.3);--glass:linear-gradient(160deg,rgba(255,255,255,.14),rgba(255,255,255,.05));--glass-edge:inset 1px 1px 0 rgba(255,255,255,.30),inset -1px -1px 0 rgba(255,255,255,.08),inset 0 0 0 1px rgba(255,255,255,.10),0 12px 32px -10px rgba(0,0,0,.7);--blue-bg:rgba(92,147,255,.18);--blue-ink:#8FB4FF;--amber-bg:rgba(255,160,60,.18);--amber-ink:#FFB46B;--green-bg:rgba(60,200,120,.18);--green-ink:#6BDB9B;--red-bg:rgba(255,90,80,.18);--red-ink:#FF8A80;--knob:#FFFFFF;';
+    const vals = {};
+    const FILTERS = [['all', 'All'], ['run', 'In progress'], ['needs', 'Needs you'], ['done', 'Done']];
+    const pickFilter = (id) => () => this.setState({ filter: id });
+    const filters = FILTERS.map(([id, label]) => { const on = this.state.filter === id; return { id, label, on, pick: pickFilter(id),
+      ink: on ? '#FFFFFF' : 'var(--ink)', bg: on ? '#1F6BFF' : 'var(--glass)',
+      edge: on ? 'inset 0 1px 0 rgba(255,255,255,.35), 0 8px 20px -8px rgba(31,107,255,.7)' : 'var(--glass-edge)' }; });
+    const S = { needs: ['Needs you', 'amber'], run: ['In progress', 'blue'], done: ['Done', 'green'], fail: ['Failed', 'red'] };
+    const ALL = [
+      { title: 'Message [Contact]', status: 'needs', kind: 'msg' },
+      { title: 'Budget sheet for [Month]', status: 'run', kind: 'sheet', pct: 60 },
+      { title: 'Book a table at [Restaurant]', status: 'run', kind: 'screen', pct: 25 },
+      { title: '[Report] as a PDF', status: 'done', kind: 'doc' },
+      { title: 'Call [Contact]', status: 'done', kind: 'phone' },
+      { title: 'Post on [App]', status: 'fail', kind: 'screen' },
+    ];
+    const f = this.state.filter;
+    const tasks = ALL.filter((t) => f === 'all' || t.status === f).map((t) => ({ ...t, label: S[t.status][0],
+      chipBg: 'var(--' + S[t.status][1] + '-bg)', chipInk: 'var(--' + S[t.status][1] + '-ink)', running: t.status === 'run', pctW: (t.pct || 0) + '%',
+      is_msg: t.kind === 'msg', is_sheet: t.kind === 'sheet', is_screen: t.kind === 'screen', is_doc: t.kind === 'doc', is_phone: t.kind === 'phone' }));
+    Object.assign(vals, { filters, tasks, none: tasks.length === 0 });
+    return { vars: dark ? D : L, ...vals };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,5 +1,11 @@
 package com.nebula.assistant.ui.app
 
+import androidx.compose.ui.draw.shadow
+
+import androidx.compose.material.icons.rounded.CalendarToday
+
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -131,19 +137,20 @@ data class ChatActions(
 
 @Composable
 private fun ActionIcon(icon: ImageVector, label: String, onClick: () -> Unit) =
-    Icon(icon, label, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(44.dp).clip(CircleShape).pressable(onClick).padding(11.dp))
+    Icon(icon, label, tint = GInk.copy(alpha = 0.75f), modifier = Modifier.size(44.dp).clip(CircleShape).pressable(onClick).padding(11.dp))
 
 /** Gemini's "working" mark: three small dots that drift in a little triangle. */
 @Composable
 fun GeminiDots() {
     val t = rememberInfiniteTransition(label = "gdots")
     val k by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.LinearEasing)), label = "k")
+    val dot = Pal.vivid
     androidx.compose.foundation.Canvas(Modifier.size(22.dp, 16.dp)) {
         val r = 2.6.dp.toPx()
         for (i in 0 until 3) {
             val ph = (k + i / 3f) * 2f * Math.PI.toFloat()
             val x = size.width * (0.2f + 0.3f * i) ; val y = size.height * 0.5f + kotlin.math.sin(ph) * size.height * 0.25f
-            drawCircle(Color.White.copy(alpha = 0.55f + 0.45f * (0.5f + 0.5f * kotlin.math.sin(ph))), r, androidx.compose.ui.geometry.Offset(x, y))
+            drawCircle(dot.copy(alpha = 0.55f + 0.45f * (0.5f + 0.5f * kotlin.math.sin(ph))), r, androidx.compose.ui.geometry.Offset(x, y))
         }
     }
 }
@@ -157,11 +164,13 @@ data class ChatLive(val activity: String?, val draft: String?, val model: String
 internal var chatItemMotion = true
 
 // Gemini's in-app colours, measured from the screenshots.
-internal val GSurface = Color(0xFF1C1C1C)
-internal val GBlue = Color(0xFF192965)
-internal val GSend = Color(0xFF3B6FD8)
-internal val GHint = Color(0xFF9A9A9A)
-internal val GBubble = Color(0x80282828)
+/** Shell colours, following the theme and light or dark (they were fixed dark greys in 3.6). */
+internal val GSurface: Color @Composable get() = if (Pal.dark) Color(0xFF1F1E1D) else Color.White
+internal val GBlue: Color @Composable get() = Pal.vivid
+internal val GSend: Color @Composable get() = Pal.vivid
+internal val GHint: Color @Composable get() = Pal.faint
+internal val GInk: Color @Composable get() = Pal.text
+internal val GBubble: Color @Composable get() = Pal.vivid
 
 @Composable
 fun ChatScreen(
@@ -196,9 +205,9 @@ fun ChatScreen(
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.Center) {
                 listOf(false to "Chat", true to "Task").forEach { (m, l) ->
                     val on = taskMode == m
-                    Text(l, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), color = Color.White,
-                        modifier = Modifier.padding(horizontal = 4.dp).clip(CircleShape)
-                            .then(if (on) Modifier.background(GSurface).border(1.dp, Color(0xFF3A3A3A), CircleShape) else Modifier)
+                    Text(l, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), color = if (on) Pal.flame else Pal.dim,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                            .then(if (on) Modifier.glass(CircleShape, 6.dp) else Modifier.clip(CircleShape))
                             .pressable({ taskMode = m }).padding(horizontal = 18.dp, vertical = 10.dp))
                 }
             }
@@ -217,29 +226,43 @@ private fun Home(hasKey: Boolean, name: String, coin: CoinState, onSetup: () -> 
     val p = Pal
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val first = name.trim().substringBefore(' ')
-    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-    val hello = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Hello" }
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(0.9f))
-        Rise(shown, 0) { NebulaLogoMark(44.dp, gradient = true) }
-        Spacer(Modifier.height(24.dp))
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight(0.7f))
+        Rise(shown, 0) { CloudOrb(200.dp, coin = coin) }
+        Spacer(Modifier.weight(0.4f))
         Rise(shown, 1) {
-            Text(if (first.isNotBlank()) "$hello,\n$first!" else "$hello!", textAlign = TextAlign.Center, color = Color.White,
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.Normal))
-        }
-        Spacer(Modifier.height(24.dp))
-        Rise(shown, 2) {
-            if (!hasKey) Text("Add your Gemini key to switch Nebula on", style = MaterialTheme.typography.bodyLarge, color = Color.White,
-                modifier = Modifier.clip(CircleShape).background(GSurface).pressable(onSetup).padding(horizontal = 20.dp, vertical = 14.dp))
-            else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Create an image", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = Color.White,
-                    modifier = Modifier.clip(CircleShape).background(GSurface).pressable({ onPrefill("Create an image of ") }).padding(horizontal = 20.dp, vertical = 14.dp))
-                Text("Plan my day", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = Color.White,
-                    modifier = Modifier.clip(CircleShape).background(GSurface).pressable({ a.send("Plan my day for me", emptyList()) }).padding(horizontal = 20.dp, vertical = 14.dp))
+            Column {
+                if (!hasKey) {
+                    Row(Modifier.fillMaxWidth().pressable(onSetup).glass(RoundedCornerShape(24.dp), 8.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(p.warn))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Add your Gemini key to switch Nebula on", style = MaterialTheme.typography.bodyMedium, color = p.text, modifier = Modifier.weight(1f))
+                        Text("Set up", style = MaterialTheme.typography.labelLarge, color = p.flame)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                val quick = listOf(
+                    Triple("Message", Icons.Rounded.ChatBubbleOutline) { onPrefill("Text ") },
+                    Triple("Document", Icons.Rounded.Description) { onPrefill("Make a Word document about ") },
+                    Triple("Image", Icons.Rounded.AutoAwesome) { onPrefill("Create an image of ") },
+                    Triple("My day", Icons.Rounded.CalendarToday) { a.send("Plan my day for me", emptyList()) },
+                )
+                quick.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { (label, icon, go) ->
+                            Row(Modifier.weight(1f).heightIn(min = 56.dp).pressable(go).glass(RoundedCornerShape(28.dp), 8.dp).padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(icon, null, tint = p.flame, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text(label, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = p.text)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -260,7 +283,7 @@ private fun ChipRow(items: List<Suggestion>, offset: Boolean = false) {
                 .padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(s.emoji, fontSize = 15.sp)
                 Spacer(Modifier.width(8.dp))
-                Text(s.label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp), color = Color.White)
+                Text(s.label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp), color = GInk)
             }
         }
     }
@@ -292,7 +315,7 @@ private fun Thread(messages: List<ChatMessage>, tasks: Map<String, NebulaTask>, 
                     GeminiDots()
                     val doing = live.activity?.takeIf { it != "Thinking…" && it.isNotBlank() }
                         ?: if (live.images.isNotEmpty()) "Creating your image with Nebula Create" else null
-                    if (doing != null) { Spacer(Modifier.width(12.dp)); Text(doing, style = MaterialTheme.typography.bodyLarge, color = Color.White) }
+                    if (doing != null) { Spacer(Modifier.width(12.dp)); Text(doing, style = MaterialTheme.typography.bodyLarge, color = GInk) }
                 }
                 live.images.forEach { j -> Spacer(Modifier.height(16.dp)); ImagePlaceholder(j) }
                 live.draft?.let { Markdown(it + " \u258D") }
@@ -320,9 +343,9 @@ private fun Message(m: ChatMessage, task: NebulaTask?, files: Map<String, FileRe
         val showText = !(task?.input != null && task.status == TaskStatus.REQUIRES_INPUT && m.text == task.input.question)
         if (showText && m.text.isNotBlank()) {
             when (m.role) {
-                "user" -> Box(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(28.dp)).background(GBubble)
-                    .padding(horizontal = 24.dp, vertical = 16.dp)) {
-                    Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp), color = Color.White)
+                "user" -> Box(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp)).background(GBubble)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 24.sp), color = Color.White)
                 }
                 "error" -> Row(Modifier.clip(RoundedCornerShape(18.dp)).background(p.bad.copy(alpha = 0.1f)).padding(14.dp)) {
                     Text(m.text, style = MaterialTheme.typography.bodyMedium, color = p.bad)
@@ -389,7 +412,7 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
     val tablet = LocalTablet.current
     Column(modifier.fillMaxWidth()) {
         AnimatedVisibility(menu, enter = fadeIn() + expandVertically(spring(dampingRatio = 0.8f)), exit = fadeOut() + shrinkVertically()) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(30.dp)).background(GSurface)
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).glass(RoundedCornerShape(30.dp), 10.dp)
                 .padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 MenuItem(Icons.Rounded.Image, "Photos") { menu = false; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 MenuItem(Icons.Rounded.PhotoCamera, "Camera") { menu = false; a.live("camera") }
@@ -408,27 +431,27 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
             }
         }
         // Gemini's composer: a dark capsule — + , "Ask Nebula", the mic, and a blue Live button (send when there's text, stop while busy).
-        Row(Modifier.fillMaxWidth().heightIn(min = if (tablet) 64.dp else 76.dp).clip(RoundedCornerShape(38.dp)).background(if (tablet) Color(0xFF242424) else GSurface)
-            .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (menu) Icons.Rounded.Close else Icons.Rounded.Add, "Add", tint = Color.White,
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).glass(RoundedCornerShape(32.dp), 14.dp)
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (menu) Icons.Rounded.Close else Icons.Rounded.Add, "Add", tint = GInk,
                 modifier = Modifier.size(48.dp).clip(CircleShape).pressable({ menu = !menu }).padding(10.dp))
             Box(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp)) {
-                if (value.isEmpty()) Text(if (taskMode) "Give Nebula a task" else "Ask Nebula", color = GHint, style = MaterialTheme.typography.bodyLarge.copy(fontSize = if (tablet) 18.sp else 20.sp))
-                BasicTextField(value, onChange, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontSize = 18.sp),
+                if (value.isEmpty()) Text(if (taskMode) "Give Nebula a task" else "Ask Nebula", color = GHint, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp))
+                BasicTextField(value, onChange, textStyle = MaterialTheme.typography.bodyLarge.copy(color = GInk, fontSize = 17.sp),
                     cursorBrush = SolidColor(GSend), maxLines = 6, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
             }
             val canSend = value.isNotBlank() || attached.isNotEmpty()
-            if (!busy) Icon(Icons.Rounded.Mic, "Talk to Nebula", tint = Color.White, modifier = Modifier.size(44.dp).clip(CircleShape).pressable(a.mic).padding(10.dp))
+            if (!busy) Icon(Icons.Rounded.Mic, "Talk to Nebula", tint = GInk, modifier = Modifier.size(44.dp).clip(CircleShape).pressable(a.mic).padding(10.dp))
             Spacer(Modifier.width(4.dp))
             AnimatedContent(when { busy -> 2; canSend -> 1; else -> 0 }, label = "act") { mode ->
                 when (mode) {
-                    2 -> Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF141414)).pressable(a.stop), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(16.dp).border(2.dp, Color.White, RoundedCornerShape(4.dp)).semantics { contentDescription = "Stop" })
+                    2 -> Box(Modifier.size(48.dp).clip(CircleShape).background(GInk).pressable(a.stop), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(16.dp).border(2.dp, Pal.bg, RoundedCornerShape(4.dp)).semantics { contentDescription = "Stop" })
                     }
-                    1 -> Icon(Icons.Rounded.ArrowUpward, "Send", tint = Color.White, modifier = Modifier.size(52.dp).clip(CircleShape).background(GSend).pressable(onSend).padding(14.dp))
+                    1 -> Icon(Icons.Rounded.ArrowUpward, "Send", tint = Color.White, modifier = Modifier.size(48.dp).shadow(10.dp, CircleShape, spotColor = GSend).clip(CircleShape).background(GSend).pressable(onSend).padding(12.dp))
                     else -> Icon(Icons.Rounded.GraphicEq, "Nebula Live", tint = Color.White,
-                        modifier = Modifier.size(if (tablet) 46.dp else 52.dp).clip(CircleShape).background(if (tablet) TBlue else GBlue).pressable({ a.live("voice") }).padding(if (tablet) 12.dp else 14.dp))
+                        modifier = Modifier.size(48.dp).shadow(10.dp, CircleShape, spotColor = GBlue).clip(CircleShape).background(GBlue).pressable({ a.live("voice") }).padding(12.dp))
                 }
             }
         }
@@ -438,9 +461,9 @@ private fun Composer(value: String, onChange: (String) -> Unit, onSend: () -> Un
 @Composable
 private fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(18.dp)).pressable(onClick).padding(horizontal = 6.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(13.dp))
+        Icon(icon, null, tint = Pal.flame, modifier = Modifier.size(48.dp).clip(CircleShape).background(Pal.blueTint).padding(13.dp))
         Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = GInk)
     }
 }
 
@@ -452,16 +475,13 @@ fun TaskCard(t: NebulaTask, a: ChatActions) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KindIcon(t.kind, 38.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(statusLabel(t.status), style = MaterialTheme.typography.labelMedium, color = when (t.status) {
-                        TaskStatus.COMPLETED -> p.ok; TaskStatus.FAILED -> p.bad; TaskStatus.REQUIRES_INPUT -> p.warn; else -> p.dim })
-                }
-                StatusMark(t.status, t.progress)
+                Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                StatusChip(t.status)
             }
             val shownSteps = t.steps.filter { it.status != StepStatus.WAITING }.takeLast(4)
             if (shownSteps.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 shownSteps.forEach { s -> StepRow(s.label, s.status, s.verified) }
             }
             AnimatedVisibility(t.input != null && t.status == TaskStatus.REQUIRES_INPUT, enter = fadeIn() + expandVertically(spring(dampingRatio = 0.8f))) {
@@ -474,14 +494,13 @@ fun TaskCard(t: NebulaTask, a: ChatActions) {
 @Composable
 fun StepRow(label: String, status: StepStatus, verified: Boolean) {
     val p = Pal
-    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(when (status) {
-            StepStatus.DONE -> if (verified) p.ok else p.warn; StepStatus.FAILED -> p.bad; StepStatus.RUNNING -> p.flame
-            StepStatus.WAITING -> p.warn; StepStatus.SKIPPED -> p.faint }))
-        Spacer(Modifier.size(10.dp))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = p.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (status == StepStatus.DONE) Text(if (verified) "verified" else "unconfirmed", style = MaterialTheme.typography.labelSmall,
-            color = if (verified) p.ok else p.warn)
+    Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        StepMark(status, verified)
+        Spacer(Modifier.size(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+            color = if (status == StepStatus.SKIPPED || status == StepStatus.WAITING) p.dim else p.text,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (status == StepStatus.DONE && !verified) Text("unconfirmed", style = MaterialTheme.typography.labelSmall, color = p.amberInk)
     }
 }
 
@@ -491,15 +510,15 @@ fun InputCard(input: InputRequest, onAnswer: (List<String>) -> Unit) {
     val p = Pal
     val picked = remember(input) { mutableStateListOf<String>() }
     var text by remember(input) { mutableStateOf("") }
-    Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.raised).border(1.dp, p.line, RoundedCornerShape(20.dp)).padding(16.dp)) {
+    Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface2.copy(alpha = if (p.dark) 0.6f else 0.55f)).padding(16.dp)) {
         Text(input.question, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(12.dp))
         when (input.kind) {
             "confirm" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 input.options.forEachIndexed { i, o ->
-                    Box(Modifier.weight(1f).clip(CircleShape).background(if (i == 0) p.text else p.surface2).pressable({ onAnswer(listOf(o)) })
-                        .padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                        Text(o, style = MaterialTheme.typography.labelLarge, color = if (i == 0) p.bg else p.text)
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).pressable({ onAnswer(listOf(o)) }).clip(CircleShape)
+                        .background(if (i == 0) p.vivid else p.raised), contentAlignment = Alignment.Center) {
+                        Text(o, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = if (i == 0) Color.White else p.text)
                     }
                 }
             }
@@ -519,9 +538,9 @@ fun InputCard(input: InputRequest, onAnswer: (List<String>) -> Unit) {
                     Text(if (picked.isEmpty()) "Not selected" else "Selected ${picked.size}", style = MaterialTheme.typography.labelMedium, color = p.faint)
                     Spacer(Modifier.weight(1f))
                     Text("Skip", style = MaterialTheme.typography.labelLarge, color = p.dim, modifier = Modifier.clip(CircleShape).pressable({ onAnswer(listOf("Skip")) }).padding(10.dp))
-                    Box(Modifier.clip(CircleShape).background(if (picked.isEmpty()) p.surface2 else p.text)
-                        .pressable({ if (picked.isNotEmpty()) onAnswer(picked.toList()) }).padding(horizontal = 18.dp, vertical = 10.dp)) {
-                        Text("Continue", style = MaterialTheme.typography.labelLarge, color = if (picked.isEmpty()) p.faint else p.bg)
+                    Box(Modifier.clip(CircleShape).background(if (picked.isEmpty()) p.surface2 else p.vivid)
+                        .pressable({ if (picked.isNotEmpty()) onAnswer(picked.toList()) }).padding(horizontal = 18.dp, vertical = 12.dp)) {
+                        Text("Continue", style = MaterialTheme.typography.labelLarge, color = if (picked.isEmpty()) p.faint else Color.White)
                     }
                 }
             }
@@ -531,8 +550,8 @@ fun InputCard(input: InputRequest, onAnswer: (List<String>) -> Unit) {
                     BasicTextField(text, { text = it }, textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame))
                 }
                 Spacer(Modifier.size(8.dp))
-                Box(Modifier.clip(CircleShape).background(p.text).pressable({ if (text.isNotBlank()) onAnswer(listOf(text.trim())) })
-                    .padding(horizontal = 16.dp, vertical = 12.dp)) { Text("Send", color = p.bg, style = MaterialTheme.typography.labelLarge) }
+                Box(Modifier.clip(CircleShape).background(p.vivid).pressable({ if (text.isNotBlank()) onAnswer(listOf(text.trim())) })
+                    .padding(horizontal = 18.dp, vertical = 12.dp)) { Text("Send", color = Color.White, style = MaterialTheme.typography.labelLarge) }
             }
         }
     }
@@ -555,7 +574,7 @@ fun FileChip(f: FileRecord, onClick: () -> Unit) {
 @Composable
 fun FileBadge(ext: String, size: androidx.compose.ui.unit.Dp = 42.dp) {
     val color = when (ext) {
-        "docx" -> Color(0xFF2F6FE4); "xlsx" -> Color(0xFF1E9E5A); "pptx" -> Color(0xFFE5642A); "pdf" -> Color(0xFFD93A3A)
+        "docx" -> Color(0xFF2B5BD7); "xlsx" -> Color(0xFF13804A); "pptx" -> Color(0xFFD24E1B); "pdf" -> Color(0xFFC8262E)
         "csv" -> Color(0xFF16A394); "html" -> Color(0xFF8A5CF6); else -> Color(0xFF7A746E)
     }
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(color), contentAlignment = Alignment.Center) {

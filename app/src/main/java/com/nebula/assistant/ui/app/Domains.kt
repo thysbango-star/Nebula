@@ -182,15 +182,15 @@ fun SideDrawer(name: String, list: List<Conversation>, current: String?, tasks: 
     val shown = if (query.isBlank()) list else list.filter { it.title.contains(query.trim(), true) }
 
     // Gemini's sidebar: full screen, black, big type; title with search and close at the top.
-    Box(Modifier.fillMaxSize().background(Color.Black).pressable({})) {
+    Box(Modifier.fillMaxSize().background(Pal.bg).pressable({})) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (searching) BasicTextField(query, { query = it }, singleLine = true, cursorBrush = SolidColor(Cobalt),
-                        textStyle = MaterialTheme.typography.titleLarge.copy(color = Color.White, fontSize = 22.sp), modifier = Modifier.weight(1f))
-                    else Text("Nebula", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp), color = Color.White, modifier = Modifier.weight(1f))
-                    Icon(Icons.Rounded.Search, "Search chats", tint = Color.White,
+                        textStyle = MaterialTheme.typography.titleLarge.copy(color = Pal.text, fontSize = 22.sp), modifier = Modifier.weight(1f))
+                    else Text("Nebula", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp), color = Pal.text, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.Search, "Search chats", tint = Pal.text,
                         modifier = Modifier.size(52.dp).clip(CircleShape).pressable({ searching = !searching; if (!searching) query = "" }).padding(13.dp))
-                    Icon(Icons.Rounded.Close, "Close", tint = Color.White, modifier = Modifier.size(52.dp).clip(CircleShape).pressable(onClose).padding(13.dp))
+                    Icon(Icons.Rounded.Close, "Close", tint = Pal.text, modifier = Modifier.size(52.dp).clip(CircleShape).pressable(onClose).padding(13.dp))
                 }
                 // Greeting
                 Column(Modifier.padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
@@ -222,9 +222,9 @@ fun SideDrawer(name: String, list: List<Conversation>, current: String?, tasks: 
                     item { Label("Recent") }
                     if (shown.isEmpty()) item { Text(if (query.isBlank()) "Your chats will show here." else "No chats match.", color = p.faint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
                     items(shown, key = { it.id }) { c ->
-                        Row(Modifier.fillMaxWidth().clip(CircleShape).background(if (c.id == current) Color(0xFF141414) else Color.Transparent)
+                        Row(Modifier.fillMaxWidth().clip(CircleShape).background(if (c.id == current) Pal.blueTint else Color.Transparent)
                             .pressable({ onPick(c.id) }).padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(c.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), color = Color.White, maxLines = 1,
+                            Text(c.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), color = Pal.text, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Icon(Icons.Rounded.DeleteOutline, "Delete chat", tint = p.faint, modifier = Modifier.size(40.dp).clip(CircleShape).pressable({ onDelete(c.id) }).padding(10.dp))
                         }
@@ -232,16 +232,16 @@ fun SideDrawer(name: String, list: List<Conversation>, current: String?, tasks: 
                 }
                 // Footer (Gemini's): settings, a new notebook, and the blue Chat button.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Settings, "Settings", tint = Color.White, modifier = Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF1C1C1C))
+                    Icon(Icons.Rounded.Settings, "Settings", tint = Pal.text, modifier = Modifier.size(52.dp).clip(CircleShape).background(Pal.surface2)
                         .pressable({ onGo("settings") }).padding(13.dp))
                     Spacer(Modifier.width(8.dp))
-                    Row(Modifier.height(52.dp).clip(CircleShape).background(Color(0xFF1C1C1C)).pressable(onNewNotebook)
+                    Row(Modifier.height(52.dp).clip(CircleShape).background(Pal.surface2).pressable(onNewNotebook)
                         .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
-                        Text("Notebook", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Icon(Icons.Rounded.Add, null, tint = Pal.text, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                        Text("Notebook", style = MaterialTheme.typography.titleMedium, color = Pal.text)
                     }
                     Spacer(Modifier.weight(1f))
-                    Row(Modifier.height(52.dp).clip(CircleShape).background(Color(0xFF3185FF)).pressable(onNew).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(52.dp).clip(CircleShape).background(Pal.vivid).pressable(onNew).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Edit, null, tint = Color.White, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(10.dp))
                         Text("Chat", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = Color.White)
                     }
@@ -261,9 +261,9 @@ private fun DomainRow(icon: ImageVector, label: String, detail: String?, warn: B
     val p = Pal
     Row(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).pressable(onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = Pal.text, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(16.dp))
-        Text(label, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), color = Color.White, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp), color = Pal.text, modifier = Modifier.weight(1f))
         if (detail != null) Text(detail, style = MaterialTheme.typography.labelMedium, color = if (warn) p.warn else p.faint)
     }
 }

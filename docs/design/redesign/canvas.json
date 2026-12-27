@@ -1,0 +1,17 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-27T15:05:00Z"},"title":"Nebula","launch":{"view":"canvas"},"pages":[],"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":390,"h":844,"title":"Home","is_interactive":true,"radius":44},
+"Chat.dc.html":{"x":470,"y":0,"w":390,"h":844,"title":"Chat","is_interactive":true,"radius":44},
+"Live.dc.html":{"x":940,"y":0,"w":390,"h":844,"title":"Live","is_interactive":true,"radius":44},
+"Tasks.dc.html":{"x":1410,"y":0,"w":390,"h":844,"title":"Tasks","is_interactive":true,"radius":44},
+"Task.dc.html":{"x":1880,"y":0,"w":390,"h":844,"title":"Task","is_interactive":true,"radius":44},
+"Files.dc.html":{"x":2350,"y":0,"w":390,"h":844,"title":"Files","is_interactive":true,"radius":44},
+"Settings.dc.html":{"x":2820,"y":0,"w":390,"h":844,"title":"Settings","is_interactive":true,"radius":44},
+"HomeDark.dc.html":{"x":0,"y":1264,"w":390,"h":844,"title":"Home, dark","radius":44},
+"ChatDark.dc.html":{"x":470,"y":1264,"w":390,"h":844,"title":"Chat, dark","radius":44},
+"LiveDark.dc.html":{"x":940,"y":1264,"w":390,"h":844,"title":"Live, dark","radius":44},
+"TasksDark.dc.html":{"x":1410,"y":1264,"w":390,"h":844,"title":"Tasks, dark","radius":44},
+"TaskDark.dc.html":{"x":1880,"y":1264,"w":390,"h":844,"title":"Task, dark","radius":44},
+"FilesDark.dc.html":{"x":2350,"y":1264,"w":390,"h":844,"title":"Files, dark","radius":44},
+"SettingsDark.dc.html":{"x":2820,"y":1264,"w":390,"h":844,"title":"Settings, dark","radius":44}
+},"order":["Main.dc.html","Chat.dc.html","Live.dc.html","Tasks.dc.html","Task.dc.html","Files.dc.html","Settings.dc.html","HomeDark.dc.html","ChatDark.dc.html","LiveDark.dc.html","TasksDark.dc.html","TaskDark.dc.html","FilesDark.dc.html","SettingsDark.dc.html"],
+"notes":{"light":{"x":0,"y":-300,"text":"Nebula · light","kind":"title1","maxW":3210},"dark":{"x":0,"y":964,"text":"Nebula · dark","kind":"title1","maxW":3210}},"designSystems":[]}

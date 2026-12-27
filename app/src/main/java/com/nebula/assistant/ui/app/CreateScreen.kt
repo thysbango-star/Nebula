@@ -123,7 +123,7 @@ fun CreateScreen(prefs: NebulaPrefs, files: List<FileRecord>, onOpen: (FileRecor
                     Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (busy) "Creating… this can take up to a minute" else error ?: "", style = MaterialTheme.typography.bodySmall,
                             color = if (error != null && !busy) p.bad else p.dim, modifier = Modifier.weight(1f))
-                        if (busy) NebulaOrb(36.dp, state = com.nebula.assistant.rovian.CoinState.THINKING)
+                        if (busy) CloudOrb(36.dp, coin = com.nebula.assistant.rovian.CoinState.THINKING)
                         else Text(if (editing != null) "Change it" else "Create", style = MaterialTheme.typography.labelLarge, color = p.bg,
                             modifier = Modifier.clip(CircleShape).background(if (prompt.isNotBlank() && Create.available(prefs)) p.text else p.faint).pressable({ go() }).padding(horizontal = 20.dp, vertical = 11.dp))
                     }

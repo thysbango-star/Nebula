@@ -1,0 +1,95 @@
+name: Nebula redesign
+
+# The Rovian signature redesign (the "redesign" branch): builds a debug APK, walks through it on an Android 11
+# emulator with sample tasks and files, and puts the screenshots, the film and the log on the redesign-preview branch.
+# It publishes nothing: the public release only comes from main.
+
+on:
+  push:
+    branches: [redesign, redesign-3.6]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: redesign
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug 2>&1 | tee build.log
+          cp app/build/outputs/apk/debug/app-debug.apk Nebula-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nebula-debug-APK
+          path: Nebula-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
+
+  walk:
+    name: Walk through on API ${{ matrix.api }}
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nebula-debug-APK
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Walk through Nebula
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/redesign.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nebula-redesign-walk-${{ matrix.api }}
+          path: redesign
+      - name: Publish to the preview branch
+        if: always()
+        run: |
+          test -d redesign || exit 0
+          B=${GITHUB_REF_NAME}-preview
+          for i in 1 2 3; do
+            rm -rf /tmp/pv
+            git clone -q --depth 1 -b "$B" "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" /tmp/pv 2>/dev/null || { mkdir -p /tmp/pv && cd /tmp/pv && git init -q -b "$B" && cd -; }
+            rm -rf /tmp/pv/api${{ matrix.api }} && mkdir -p /tmp/pv/api${{ matrix.api }} && cp -r redesign/. /tmp/pv/api${{ matrix.api }}/
+            cd /tmp/pv && echo "From ${GITHUB_SHA}" > api${{ matrix.api }}/commit.txt
+            git config user.name "Rovian CI"; git config user.email "ci@rovian.local"
+            git add -A && git commit -q -m "Nebula redesign on API ${{ matrix.api }} from ${GITHUB_SHA}" || exit 0
+            git push -q "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:"$B" && exit 0
+            cd - >/dev/null; sleep 5
+          done

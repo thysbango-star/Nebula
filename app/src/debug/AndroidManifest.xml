@@ -6,5 +6,9 @@
             android:name="com.nebula.assistant.voice.LiquidPreviewActivity"
             android:exported="true"
             android:theme="@style/Theme.Nebula" />
+        <activity
+            android:name="com.nebula.assistant.voice.CloudPreviewActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Nebula" />
     </application>
 </manifest>
