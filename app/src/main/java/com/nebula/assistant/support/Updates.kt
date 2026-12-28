@@ -40,8 +40,9 @@ object Updates {
         }
         val j = try { if (c.responseCode !in 200..299) return@withContext null; JSONObject(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
         val tag = j.optString("tag_name")
-        // Releases are tagged v3.6.<build> now (v2.0.<build> before): either way the number is the build to compare.
-        val build = Regex("v?(?:2\\.0|3\\.6)\\.(\\d+)").find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: return@withContext null
+        // Nebula 3.6 releases are tagged v3.6.<build>. A 2.0 release (v2.0.<build>) is never offered to a 3.6 phone,
+        // even when its build number is higher.
+        val build = Regex("^v?3\\.6\\.(\\d+)$").find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: return@withContext null
         val sp = ctx.getSharedPreferences("updates", Context.MODE_PRIVATE)
         if (build <= currentBuild(ctx) || build == sp.getInt("skipped", -1)) { _available.value = null; return@withContext null }
         val notes = j.optString("body").lineSequence().filter { it.trimStart().startsWith("- ") }.take(6).joinToString("\n")
