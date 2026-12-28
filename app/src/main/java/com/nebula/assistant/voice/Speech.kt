@@ -20,21 +20,37 @@ import java.net.URL
 import java.util.Locale
 import kotlin.coroutines.resume
 
-/** Hearing for the voice session: Gemini transcribes; OpenAI's Whisper is the backup when only an OpenAI key is set. */
+/**
+ * Hearing for the voice session: Gemini transcribes when its key is set; otherwise Whisper, on OpenAI or on Groq
+ * (the brain's key), so a Groq key alone is enough to talk to Nebula.
+ */
 object Hearing {
+    private const val GROQ_WHISPER = "whisper-large-v3-turbo"
+
     /** 16 kHz WAV → text. Throws with a speakable message on failure. */
     suspend fun transcribe(prefs: NebulaPrefs, wav: ByteArray, attempt: Int = 0, coaching: Boolean = false): String = withContext(Dispatchers.IO) {
         val gemini = NebulaPrefs.cleanKey(prefs.geminiKey)
         val openai = NebulaPrefs.cleanKey(prefs.openaiKey)
-        if (gemini.isEmpty() && openai.isEmpty()) throw IllegalStateException("I need my AI key first. Add your Gemini key in Nebula's settings.")
+        val groq = NebulaPrefs.cleanKey(prefs.groqKey)
+        if (gemini.isEmpty() && openai.isEmpty() && groq.isEmpty()) throw IllegalStateException("I need my AI key first. Add your Groq key in Nebula's settings.")
+        val backup: (() -> String)? = when {
+            gemini.isNotEmpty() && openai.isNotEmpty() -> { { whisper(prefs, openai, wav, coaching) } }
+            gemini.isNotEmpty() && groq.isNotEmpty() -> { { whisper(prefs, groq, wav, coaching, GROQ_BASE, GROQ_WHISPER) } }
+            openai.isNotEmpty() && groq.isNotEmpty() -> { { whisper(prefs, groq, wav, coaching, GROQ_BASE, GROQ_WHISPER) } }
+            else -> null
+        }
         try {
-            val t = if (gemini.isNotEmpty()) gemini(prefs, gemini, wav, coaching) else whisper(prefs, openai, wav, coaching)
+            val t = when {
+                gemini.isNotEmpty() -> gemini(prefs, gemini, wav, coaching)
+                openai.isNotEmpty() -> whisper(prefs, openai, wav, coaching)
+                else -> whisper(prefs, groq, wav, coaching, GROQ_BASE, GROQ_WHISPER)
+            }
             // Unclear, or in a different writing system from the user's language: treat it as "didn't catch that".
             if (t.contains("[unclear]", ignoreCase = true) || Lang.wrongScript(t, prefs.voiceLanguage)) "" else t
         } catch (e: java.net.UnknownHostException) { throw IllegalStateException("I can't reach the internet right now.")
         } catch (e: IllegalStateException) {
-            // Gemini hiccup and there's an OpenAI key: try that once before giving up.
-            if (gemini.isNotEmpty() && openai.isNotEmpty() && attempt == 0) whisper(prefs, openai, wav, coaching) else throw e
+            // A hiccup and there's a second key: try that once before giving up.
+            if (backup != null && attempt == 0) backup() else throw e
         }
     }
 
@@ -61,16 +77,19 @@ object Hearing {
         return (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text").orEmpty() }.trim().trim('"')
     }
 
-    private fun whisper(prefs: NebulaPrefs, key: String, wav: ByteArray, coaching: Boolean): String {
+    private const val GROQ_BASE = "https://api.groq.com/openai/v1"
+
+    private fun whisper(prefs: NebulaPrefs, key: String, wav: ByteArray, coaching: Boolean,
+                        base: String = "https://api.openai.com/v1", model: String = "whisper-1"): String {
         val boundary = "nebula${System.nanoTime()}"
         val body = ByteArrayOutputStream()
         fun field(name: String, value: String) = body.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
-        field("model", "whisper-1"); field("response_format", "json"); field("temperature", "0")
+        field("model", model); field("response_format", "json"); field("temperature", "0")
         field("language", Lang.code(prefs.voiceLanguage))
         if (prefs.userName.isNotBlank() && !coaching) field("prompt", "My name is ${prefs.userName}.")
         body.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
         body.write(wav); body.write("\r\n--$boundary--\r\n".toByteArray())
-        val c = (URL("https://api.openai.com/v1/audio/transcriptions").openConnection() as HttpURLConnection).apply {
+        val c = (URL("$base/audio/transcriptions").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true; connectTimeout = 10_000; readTimeout = 30_000
             setRequestProperty("Authorization", "Bearer $key"); setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         }
@@ -79,7 +98,7 @@ object Hearing {
         val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
         c.disconnect()
         if (code in 200..299) return JSONObject(text).optString("text").trim()
-        throw IllegalStateException(if (code == 401) "My OpenAI key isn't working." else "Sorry, I didn't catch that. Say it again?")
+        throw IllegalStateException(if (code == 401) "My ${if (base.contains("groq")) "Groq" else "OpenAI"} key isn't working." else "Sorry, I didn't catch that. Say it again?")
     }
 }
 

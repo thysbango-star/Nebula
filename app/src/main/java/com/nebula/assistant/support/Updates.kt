@@ -40,11 +40,12 @@ object Updates {
         }
         val j = try { if (c.responseCode !in 200..299) return@withContext null; JSONObject(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
         val tag = j.optString("tag_name")
-        val build = Regex("v?2\\.0\\.(\\d+)").find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: return@withContext null
+        // Releases are tagged v3.6.<build> now (v2.0.<build> before): either way the number is the build to compare.
+        val build = Regex("v?(?:2\\.0|3\\.6)\\.(\\d+)").find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: return@withContext null
         val sp = ctx.getSharedPreferences("updates", Context.MODE_PRIVATE)
         if (build <= currentBuild(ctx) || build == sp.getInt("skipped", -1)) { _available.value = null; return@withContext null }
         val notes = j.optString("body").lineSequence().filter { it.trimStart().startsWith("- ") }.take(6).joinToString("\n")
-        val info = Info(build, j.optString("name").ifBlank { "Nebula 2.0.$build" }, notes, APK)
+        val info = Info(build, j.optString("name").ifBlank { "Nebula 3.6.$build" }, notes, APK)
         _available.value = info
         if (notify && sp.getInt("notified", -1) != build) { sp.edit().putInt("notified", build).apply(); post(ctx, info) }
         info

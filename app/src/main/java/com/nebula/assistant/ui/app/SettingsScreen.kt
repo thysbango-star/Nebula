@@ -81,7 +81,7 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf("") }
     var keyStatus by remember { mutableStateOf<String?>(null) }
-    var hasKey by remember { mutableStateOf(prefs.geminiKey.isNotBlank()) }
+    var hasKey by remember { mutableStateOf(prefs.groqKey.isNotBlank()) }
     var testing by remember { mutableStateOf(false) }
     var wake by remember { mutableStateOf(prefs.wakeEnabled) }
     var sens by remember { mutableFloatStateOf(prefs.sensitivity) }
@@ -95,11 +95,11 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
         }
         Text("Settings", style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp))
 
-        Group("Gemini · Nebula's brain and voice", if (hasKey) "Connected" else "Not set up", if (hasKey) p.ok else p.warn) {
-            Text("Nebula thinks, listens and speaks with Google's Gemini. Paste your key from aistudio.google.com (starts with AQ). It stays on this phone.", style = MaterialTheme.typography.bodySmall, color = p.dim)
+        Group("Groq · Nebula's brain", if (hasKey) "Connected" else "Not set up", if (hasKey) p.ok else p.warn) {
+            Text("Nebula thinks with Groq: fast and consistent. Paste your key from console.groq.com (starts with gsk_). It stays on this phone.", style = MaterialTheme.typography.bodySmall, color = p.dim)
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.bg).padding(14.dp)) {
-                if (key.isEmpty()) Text(if (hasKey) "Replace key…" else "AQ…", color = p.faint, style = MaterialTheme.typography.bodyMedium)
+                if (key.isEmpty()) Text(if (hasKey) "Replace key…" else "gsk_…", color = p.faint, style = MaterialTheme.typography.bodyMedium)
                 BasicTextField(key, { key = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
             }
@@ -260,10 +260,15 @@ private fun ConnectionsCheck(prefs: NebulaPrefs) {
                     com.nebula.assistant.rovian.Registry.benched.clear()
                     val out = mutableListOf<Pair<Boolean?, String>>()
                     fun add(ok: Boolean?, t: String) { out += ok to t; lines = out.toList() }
-                    if (prefs.geminiKey.isBlank()) add(false, "Thinking (Gemini): no key yet. Paste it at the top of Settings.")
+                    if (prefs.groqKey.isBlank()) add(false, "Thinking (Groq): no key yet. Paste it at the top of Settings.")
                     else {
                         val r = com.nebula.assistant.agent.AiClient(prefs).test("")
-                        add(r.startsWith("Connected"), if (r.startsWith("Connected")) "Thinking (Gemini): working." else "Thinking (Gemini): $r")
+                        add(r.startsWith("Connected"), if (r.startsWith("Connected")) "Thinking (Groq): working." else "Thinking (Groq): $r")
+                    }
+                    if (prefs.geminiKey.isBlank()) add(null, "Gemini (voice, Live and pictures): not added.")
+                    else {
+                        val r = com.nebula.assistant.agent.AiClient(prefs).testGemini()
+                        add(r.startsWith("Connected"), if (r.startsWith("Connected")) "Gemini: working." else "Gemini: $r")
                         val v = com.nebula.assistant.voice.Speaker(ctx).probe("gemini")
                         add(v == null, if (v == null) "Gemini voice: working." else "Gemini voice: $v")
                     }
@@ -271,8 +276,6 @@ private fun ConnectionsCheck(prefs: NebulaPrefs) {
                     else { val v = com.nebula.assistant.voice.Speaker(ctx).probe("eleven"); add(v == null, if (v == null) "ElevenLabs voice: working." else "ElevenLabs voice: $v") }
                     if (prefs.openaiKey.isBlank()) add(null, "OpenAI (optional): not added.")
                     else { val o = openAiCheck(prefs.openaiKey); add(o == null, if (o == null) "OpenAI: working." else "OpenAI: $o") }
-                    if (prefs.groqKey.isBlank()) add(null, "Groq (optional backup): not added.")
-                    else { val g = openAiCheck(prefs.groqKey, com.nebula.assistant.agent.AiClient.GROQ, com.nebula.assistant.agent.AiClient.GROQ_MODEL); add(g == null, if (g == null) "Groq: working." else "Groq: $g") }
                     busy = false
                 }
             }
@@ -986,16 +989,17 @@ private fun IntelligenceGroup(prefs: NebulaPrefs) {
     var mode by remember { mutableStateOf(prefs.intelMode) }
     var voice by remember { mutableStateOf(prefs.liveVoice) }
     var liveModel by remember { mutableStateOf(prefs.liveModel) }
-    Group("Rovian Intelligence 26.4", listOfNotNull("Gemini".takeIf { hasGem }, "OpenAI".takeIf { hasOai }, "Groq".takeIf { hasGrq }).joinToString(" · ").ifBlank { "No keys" }, p.dim) {
+    Group("Rovian Intelligence 26.4", listOfNotNull("Groq".takeIf { hasGrq }, "Gemini".takeIf { hasGem }, "OpenAI".takeIf { hasOai }).joinToString(" · ").ifBlank { "No keys" }, p.dim) {
         Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             RovianMark(44.dp)
             Spacer(Modifier.padding(start = 12.dp))
             Text("Nebula's intelligence, by Rovian. Tap the mark to play it again.", style = MaterialTheme.typography.bodySmall, color = p.dim)
         }
-        Text("Gemini does everything: chat, thinking, vision, hearing, Nebula's voice, Live and images. OpenAI is optional: it steps in if Gemini can't answer, and makes OpenAI images.",
+        Text("Groq is the brain: chat, thinking, tools and web search. Gemini gives Nebula its natural voice, Live, pictures and images, and steps in if Groq can't answer. OpenAI is an optional backup.",
             style = MaterialTheme.typography.bodySmall, color = p.dim)
+        KeyField("Groq API key", "From console.groq.com · Nebula's brain", hasGrq, grq, { grq = it }) { prefs.groqKey = grq; grq = ""; hasGrq = prefs.groqKey.isNotBlank() }
+        KeyField("Gemini API key", "Optional · from aistudio.google.com · voice, Live, pictures and images", hasGem, gem, { gem = it }) { prefs.geminiKey = gem; gem = ""; hasGem = prefs.geminiKey.isNotBlank() }
         KeyField("OpenAI API key", "Optional · from platform.openai.com · backup brain and images", hasOai, oai, { oai = it }) { prefs.openaiKey = oai; oai = ""; hasOai = prefs.openaiKey.isNotBlank() }
-        KeyField("Groq API key", "Optional · from console.groq.com · steps in for understanding and documents if OpenAI fails (never Nebula's voice)", hasGrq, grq, { grq = it }) { prefs.groqKey = grq; grq = ""; hasGrq = prefs.groqKey.isNotBlank() }
         Text("Language", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
         Text("Nebula listens and answers in this language, and won't switch if it mishears you.", style = MaterialTheme.typography.bodySmall, color = p.dim)
         var lang by remember { mutableStateOf(prefs.voiceLanguage) }

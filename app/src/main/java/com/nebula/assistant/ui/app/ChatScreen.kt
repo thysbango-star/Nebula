@@ -236,7 +236,7 @@ private fun Home(hasKey: Boolean, name: String, coin: CoinState, onSetup: () -> 
                     Row(Modifier.fillMaxWidth().pressable(onSetup).glass(RoundedCornerShape(24.dp), 8.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(10.dp).clip(CircleShape).background(p.warn))
                         Spacer(Modifier.width(10.dp))
-                        Text("Add your Gemini key to switch Nebula on", style = MaterialTheme.typography.bodyMedium, color = p.text, modifier = Modifier.weight(1f))
+                        Text("Add your Groq key to switch Nebula on", style = MaterialTheme.typography.bodyMedium, color = p.text, modifier = Modifier.weight(1f))
                         Text("Set up", style = MaterialTheme.typography.labelLarge, color = p.flame)
                     }
                     Spacer(Modifier.height(12.dp))

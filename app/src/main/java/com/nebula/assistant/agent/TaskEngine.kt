@@ -419,7 +419,7 @@ class TaskEngine private constructor(private val context: Context) {
 
     /** What the user hears when thinking fails: plain, calm, and never "provider X is busy". */
     private fun friendly(e: com.nebula.assistant.rovian.Stream.Failed) = when (e.code) {
-        401, 403 -> "My Gemini key isn't working. Check it in Settings, and tap Check connections there to see why."
+        401, 403 -> "My Groq key isn't working. Check it in Settings, and tap Check connections there to see why."
         402 -> "My AI account needs attention before I can answer. Tap Check connections in Settings."
         408 -> "Sorry, that took too long, so I stopped. Want to try again?"
         else -> "Sorry, I couldn't get through just now. Give it another go in a moment."

@@ -73,7 +73,7 @@ jobs:
           path: Nebula.apk
 
       - name: Release notes
-        if: steps.sign.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+        if: steps.sign.outputs.signed == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/nebula-3.0')
         run: |
           {
             echo '**Install on your phone:** tap **Nebula.apk** below, open it, and allow installing from your browser if asked.'
@@ -93,15 +93,17 @@ jobs:
           name: Nebula 2.0.${{ github.run_number }}
           body_path: release-notes.md
           files: Nebula.apk
-          make_latest: true
+          # 3.6 holds "latest" now, so a 2.0 build never takes it back.
+          make_latest: false
 
-      - name: Publish 3.6 test build (pre-release, never "latest")
+      # Nebula 3.6 is the release now: every build of nebula-3.0 is published as the latest Nebula.
+      - name: Publish Nebula 3.6 (the latest release)
         if: steps.sign.outputs.signed == 'true' && github.ref == 'refs/heads/nebula-3.0'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v3.6.${{ github.run_number }}
-          name: Nebula 3.6 test ${{ github.run_number }}
-          body: "Nebula 3.6 test build from ${{ github.sha }}. Tap Nebula.apk to install over your current Nebula."
+          name: Nebula 3.6.${{ github.run_number }}
+          body_path: release-notes.md
           files: Nebula.apk
-          prerelease: true
-          make_latest: false
+          prerelease: false
+          make_latest: true

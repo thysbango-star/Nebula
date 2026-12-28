@@ -255,7 +255,8 @@ fun Island(s: IslandState, c: NotchHost, onGoalDone: () -> Unit, onPanel: (Boole
         val rimBase by animateFloatAsState(if (listening) 0.85f else 0f, tween(400), label = "rimBase")
         val spin = remember { Animatable(0f) }
         val rimOn = rim.value > 0.01f || rimBase > 0.01f
-        LaunchedEffect(rimOn) { if (rimOn) while (true) { spin.animateTo(spin.value + 360f, tween(2400, easing = LinearEasing)) } }
+        // A calm, steady lap (about 7 s round the island), carried on from where it was so it never jumps or races.
+        LaunchedEffect(rimOn) { if (rimOn) while (true) { spin.animateTo(spin.value + 360f, tween(7200, easing = LinearEasing)) } }
 
         Box(Modifier.fillMaxSize().wrapContentSize(Alignment.TopCenter, unbounded = true)) {
             Box(

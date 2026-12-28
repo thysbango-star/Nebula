@@ -13,15 +13,15 @@ import java.net.URL
 /**
  * Rovian Intelligence 26.4 — the model registry and router.
  *
- * Every chat provider here speaks the OpenAI-compatible Chat Completions API (Gemini's OpenAI endpoint, OpenAI),
- * so one streaming client serves all of them. The registry is data: swap a model by editing a line, not the app.
+ * Groq is the brain. Every chat provider here speaks the OpenAI-compatible Chat Completions API (Groq, Gemini's
+ * OpenAI endpoint, OpenAI), so one streaming client serves all of them. The registry is data: swap a model by editing a line, not the app.
  */
 enum class Category { FAST, REASONING, CODING, VISION }
 
 enum class Provider(val label: String, val base: String) {
     GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
     OPENAI("OpenAI", "https://api.openai.com/v1"),
-    /** Text only: understanding and documents when OpenAI can't answer. Never a voice. */
+    /** The brain: text, tools and reasoning. Never a voice and never pictures. */
     GROQ("Groq", "https://api.groq.com/openai/v1"),
 }
 
@@ -46,9 +46,9 @@ object Registry {
 
     /** Preferred order per category. The first one with a key wins; the rest are fallbacks. */
     private val order = mapOf(
-        Category.FAST to listOf("gemini-3.8-flash", "gpt-6.3-astra", "openai/gpt-oss-120b"),
-        Category.REASONING to listOf("gemini-4-argon", "gpt-6.3-astra", "openai/gpt-oss-120b"),
-        Category.CODING to listOf("gemini-4-argon", "gpt-6.3-astra", "openai/gpt-oss-120b"),
+        Category.FAST to listOf("openai/gpt-oss-120b", "gemini-3.8-flash", "gpt-6.3-astra"),
+        Category.REASONING to listOf("openai/gpt-oss-120b", "gemini-4-argon", "gpt-6.3-astra"),
+        Category.CODING to listOf("openai/gpt-oss-120b", "gemini-4-argon", "gpt-6.3-astra"),
         Category.VISION to listOf("gemini-3.8-flash", "gpt-6.3-astra"),
     )
 
@@ -92,10 +92,11 @@ object Stream {
      * Streams a chat completion. [onText] gets the reply text as it grows. Tool calls are assembled from their deltas.
      * Cancelling the coroutine closes the connection, so the provider stops generating.
      */
-    suspend fun chat(m: ModelEntry, key: String, messages: JSONArray, tools: JSONArray?, onText: (String) -> Unit): Out = withContext(Dispatchers.IO) {
+    suspend fun chat(m: ModelEntry, key: String, messages: JSONArray, tools: JSONArray?, onText: (String) -> Unit, cat: Category = Category.FAST): Out = withContext(Dispatchers.IO) {
         val body = JSONObject().put("model", m.id).put("messages", messages).put("stream", true)
-        // Gemini Flash answers fast with light thinking; that's what keeps voice replies quick.
+        // Light thinking for quick answers and voice; Groq thinks a little more for reasoning and code.
         if (m.id == "gemini-3.8-flash") body.put("reasoning_effort", "low")
+        if (m.provider == Provider.GROQ) body.put("reasoning_effort", if (cat == Category.FAST) "low" else "medium")
         if (tools != null && tools.length() > 0 && m.tools) body.put("tools", tools).put("tool_choice", "auto")
         val c = (URL("${m.provider.base}/chat/completions").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true; connectTimeout = 12_000; readTimeout = 35_000
@@ -152,13 +153,13 @@ object Stream {
      */
     suspend fun routed(cat: Category, prefs: NebulaPrefs, messages: JSONArray, tools: JSONArray?, onModel: (ModelEntry) -> Unit, onText: (String) -> Unit): Out {
         val list = Registry.candidates(cat, prefs).ifEmpty { Registry.candidates(Category.FAST, prefs) }
-        if (list.isEmpty()) throw Failed(401, "No AI key yet. Add your Gemini key (or OpenAI) in Settings.")
+        if (list.isEmpty()) throw Failed(401, "No AI key yet. Add your Groq key in Settings.")
         var last: Exception? = null
         for ((i, m) in list.withIndex()) {
             onModel(m)
             var waits = 0
             while (true) {
-                try { return chat(m, Registry.keyFor(m.provider, prefs), messages, tools, onText) }
+                try { return chat(m, Registry.keyFor(m.provider, prefs), messages, tools, onText, cat) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Failed) {
                     last = e

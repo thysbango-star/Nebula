@@ -216,7 +216,7 @@ internal fun TabletHeader(mode: String, liveOn: Boolean, badge: Int, onMenu: () 
 @Composable
 internal fun TabletHome(hasKey: Boolean, onSetup: () -> Unit, onPrefill: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), verticalArrangement = Arrangement.Bottom) {
-        if (!hasKey) TabletSuggestion(Icons.Rounded.AutoAwesome, "Add your Gemini key to switch Nebula on", onSetup)
+        if (!hasKey) TabletSuggestion(Icons.Rounded.AutoAwesome, "Add your Groq key to switch Nebula on", onSetup)
         else {
             TabletSuggestion(Icons.Rounded.Description, "Learn something") { onPrefill("Teach me about ") }
             TabletSuggestion(Icons.Rounded.Image, "Create an image") { onPrefill("Create an image of ") }

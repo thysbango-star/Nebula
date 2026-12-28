@@ -147,7 +147,12 @@ internal fun rememberLogo(url: String): ImageBitmap? {
 @Composable
 internal fun Orb(phase: VoiceState.Phase, level: Float, dim: Dp) {
     val t = rememberInfiniteTransition(label = "orb")
-    val spin by t.animateFloat(0f, 360f, infiniteRepeatable(tween(if (phase == VoiceState.Phase.THINKING) 900 else 4200, easing = LinearEasing)), label = "spin")
+    // A steady turn: a little quicker while thinking, never a fast whirl, and it carries on from where it was
+    // when the phase changes instead of jumping back to the start.
+    val spinA = remember { androidx.compose.animation.core.Animatable(0f) }
+    val period = if (phase == VoiceState.Phase.THINKING) 3200 else 7000
+    LaunchedEffect(period) { while (true) spinA.animateTo(spinA.value + 360f, tween(period, easing = LinearEasing)) }
+    val spin = spinA.value
     val breathe by t.animateFloat(0.9f, 1.05f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "b")
     val lv by animateFloatAsState(level, spring(dampingRatio = 0.6f, stiffness = 600f), label = "lv")
     val colors = listOf(Color(0xFF7CF2C4), Color(0xFFFFD66B), Color(0xFFFF7AB6), Color(0xFF7AA8FF), Color(0xFF7CF2C4))

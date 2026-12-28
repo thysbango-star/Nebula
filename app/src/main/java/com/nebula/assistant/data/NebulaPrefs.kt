@@ -26,7 +26,7 @@ class NebulaPrefs(context: Context) {
         set(v) = sp.edit().putFloat(KEY_VIBRANCE, v.coerceIn(0f, 1f)).apply()
 
     init {
-        // Groq is back as a text-only backup (never a voice): clear only its old voice settings.
+        // Groq is the brain again (never a voice): clear only its old voice settings.
         if (sp.contains("groq_voice") || sp.contains("groq_voice_model")) sp.edit().remove("groq_voice").remove("groq_voice_model")
             .remove(KEY_NO_SEARCH).remove(KEY_MODEL).apply()
     }
@@ -38,7 +38,7 @@ class NebulaPrefs(context: Context) {
     var openaiKey: String
         get() = sp.getString("openai_key", "").orEmpty()
         set(v) = sp.edit().putString("openai_key", cleanKey(v)).apply()
-    /** Groq: backup brain for understanding and documents if OpenAI fails. Never used for Nebula's voice. */
+    /** Groq: Nebula's brain (chat, thinking, tools, web search). Never a voice. */
     var groqKey: String
         get() = sp.getString(KEY_GROQ, "").orEmpty()
         set(v) = sp.edit().putString(KEY_GROQ, cleanKey(v)).apply()

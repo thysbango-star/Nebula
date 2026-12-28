@@ -111,7 +111,7 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
     var overlay by rememberSaveable { mutableStateOf(when { startTask != null -> "task"; startTab == 1 -> "tasks"; startTab == 2 -> "files"; else -> "" }) }
     var taskId by rememberSaveable { mutableStateOf(startTask) }
     var convId by rememberSaveable { mutableStateOf(conversations.firstOrNull { System.currentTimeMillis() - it.updatedAt < 30 * 60_000 }?.id) }
-    var hasKey by rememberSaveable { mutableStateOf(prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank()) }
+    var hasKey by rememberSaveable { mutableStateOf(prefs.groqKey.isNotBlank() || prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank()) }
     var liveMode by rememberSaveable { mutableStateOf("voice") }
     var mode by remember { mutableStateOf(prefs.intelMode) }
     var notebookId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -145,7 +145,7 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
     if (!booted) { LogoBoot { booted = true }; return }
     if (intro) { Intro { prefs.introSeen = true; intro = false }; return }
     if (!onboarded) {
-        Onboarding(perms, host.requestPerm, host.restricted, { prefs.geminiKey = it; hasKey = true }, { engine.testKey(it) }, host.getKey) {
+        Onboarding(perms, host.requestPerm, host.restricted, { prefs.groqKey = it; hasKey = true }, { engine.testKey(it) }, host.getKey) {
             prefs.onboarded = true; onboarded = true
         }
         return
@@ -195,7 +195,7 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
                     ChatLive(convId?.let { activity[it] }, convId?.let { drafts[it] }, model, coin,
                         images = jobs.filter { it.kind == "image" && it.conversationId == convId && it.conversationId != null &&
                             (it.status == com.nebula.assistant.agent.Jobs.Status.RUNNING) }),
-                    hasKey || prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank(),
+                    hasKey || prefs.groqKey.isNotBlank() || prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank(),
                     prefs.userName, chatActions) { overlay = "settings" }
             }
         }
@@ -249,8 +249,8 @@ fun NebulaRoot(engine: TaskEngine, prefs: NebulaPrefs, perms: List<Perm>, host: 
         Sheet(overlay == "settings") {
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 SettingsScreen(prefs, perms, SettingsActions(
-                    close = { overlay = ""; hasKey = prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank(); mode = prefs.intelMode },
-                    saveKey = { prefs.geminiKey = it; hasKey = true }, testKey = { engine.testKey(it) }, getKey = host.getKey,
+                    close = { overlay = ""; hasKey = prefs.groqKey.isNotBlank() || prefs.geminiKey.isNotBlank() || prefs.openaiKey.isNotBlank(); mode = prefs.intelMode },
+                    saveKey = { prefs.groqKey = it; hasKey = true }, testKey = { engine.testKey(it) }, getKey = host.getKey,
                     setWake = host.setWake, wakeSensitivity = host.wakeSensitivity, requestPerm = host.requestPerm, restricted = host.restricted,
                     previewSound = host.previewSound, setDefaultSound = host.setDefaultSound, setTheme = host.setTheme,
                     replayOnboarding = { prefs.onboarded = false; prefs.introSeen = false; intro = true; onboarded = false; overlay = "" },

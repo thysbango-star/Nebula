@@ -15,9 +15,10 @@ import java.net.URL
 import java.net.UnknownHostException
 
 /**
- * Nebula's AI client: Gemini for everything, OpenAI where a request needs it or Gemini isn't set up.
- * Both speak the OpenAI chat format (Gemini through its OpenAI-compatible endpoint), so tools work the same on either.
- * Web search uses Gemini with Google Search grounding and returns real sources.
+ * Nebula's AI client: Groq is the brain (fast and consistent), Gemini and OpenAI step in if Groq can't answer.
+ * All three speak the OpenAI chat format (Gemini through its OpenAI-compatible endpoint), so tools work the same on each.
+ * Pictures go to Gemini or OpenAI (Groq's brain is text only). Web search uses Groq's browser search, then Gemini's
+ * Google Search grounding as the backup.
  */
 class AiClient(private val prefs: NebulaPrefs) {
 
@@ -31,21 +32,25 @@ class AiClient(private val prefs: NebulaPrefs) {
 
     private data class Target(val name: String, val base: String, val key: String, val model: String, val visionModel: String)
 
-    /** Gemini first, then OpenAI, then Groq (text only): whichever keys are set. */
-    private fun targets(): List<Target> = listOfNotNull(
-        NebulaPrefs.cleanKey(prefs.geminiKey).takeIf { it.isNotEmpty() }?.let { Target("Gemini", GEMINI, it, GEMINI_MODEL, GEMINI_MODEL) },
-        NebulaPrefs.cleanKey(prefs.openaiKey).takeIf { it.isNotEmpty() }?.let { Target("OpenAI", OPENAI, it, OPENAI_MODEL, OPENAI_MODEL) },
-        NebulaPrefs.cleanKey(prefs.groqKey).takeIf { it.isNotEmpty() }?.let { Target("Groq", GROQ, it, GROQ_MODEL, GROQ_MODEL) },
-    )
+    private val groq get() = NebulaPrefs.cleanKey(prefs.groqKey).takeIf { it.isNotEmpty() }?.let { Target("Groq", GROQ, it, GROQ_MODEL, GROQ_MODEL) }
+    private val gemini get() = NebulaPrefs.cleanKey(prefs.geminiKey).takeIf { it.isNotEmpty() }?.let { Target("Gemini", GEMINI, it, GEMINI_MODEL, GEMINI_MODEL) }
+    private val openai get() = NebulaPrefs.cleanKey(prefs.openaiKey).takeIf { it.isNotEmpty() }?.let { Target("OpenAI", OPENAI, it, OPENAI_MODEL, OPENAI_MODEL) }
+
+    /** The brain: Groq first, then Gemini, then OpenAI, whichever keys are set. */
+    private fun targets(): List<Target> = listOfNotNull(groq, gemini, openai)
+
+    /** Pictures: Groq's brain is text only, so Gemini, then OpenAI. */
+    private fun visionTargets(): List<Target> = listOfNotNull(gemini, openai)
 
     suspend fun chat(messages: JSONArray, tools: JSONArray?, effort: String = "medium"): Reply = withContext(Dispatchers.IO) {
         val list = targets()
-        if (list.isEmpty()) throw Spoken("I need my AI key first. Open Nebula, go to Settings and paste your Gemini key.")
+        if (list.isEmpty()) throw Spoken("I need my AI key first. Open Nebula, go to Settings and paste your Groq key.")
         var last: ApiError? = null
         for (t in list) {
             var waits = 0
             while (true) {
                 val body = JSONObject().put("model", t.model).put("messages", messages).put("temperature", 0.3)
+                if (t.name == "Groq") body.put("reasoning_effort", if (effort in setOf("low", "medium", "high")) effort else "medium")
                 if (tools != null && tools.length() > 0) body.put("tools", tools).put("tool_choice", "auto")
                 try {
                     val json = JSONObject(request(t, "/chat/completions", body.toString()))
@@ -69,7 +74,7 @@ class AiClient(private val prefs: NebulaPrefs) {
     /** Asks a vision model about a screenshot (JPEG base64). */
     suspend fun vision(question: String, jpegB64: String): String = withContext(Dispatchers.IO) {
         var last: Exception? = null
-        for (t in targets()) {
+        for (t in visionTargets()) {
             val content = JSONArray()
                 .put(JSONObject().put("type", "text").put("text", "This is a screenshot of the user's Android phone. " +
                     "Answer precisely and briefly. If you list items, list every one you can see, top to bottom. Question: $question"))
@@ -82,13 +87,15 @@ class AiClient(private val prefs: NebulaPrefs) {
                     .trim().ifBlank { "I couldn't make out anything." }
             } catch (e: ApiError) { last = e }
         }
-        "Vision isn't available right now (${(last as? ApiError)?.msg ?: last?.message ?: "no AI key"}). Use read_screen instead."
+        "Vision isn't available right now (${(last as? ApiError)?.msg ?: last?.message ?: "seeing pictures needs a Gemini or OpenAI key"}). Use read_screen instead."
     }
 
-    /** Answers a question with Google Search (Gemini grounding); returns text + real sources. */
+    /** Answers a question from the web: Groq's browser search first, then Google Search (Gemini grounding). */
     suspend fun webSearch(query: String): Pair<String, List<Source>> = withContext(Dispatchers.IO) {
+        groq?.let { t -> groqSearch(t, query)?.let { return@withContext it } }
         val key = NebulaPrefs.cleanKey(prefs.geminiKey)
-        if (key.isEmpty()) return@withContext "Web search needs the Gemini key (Settings › Rovian Intelligence)." to emptyList()
+        if (key.isEmpty()) return@withContext (if (groq != null) "Web search didn't answer just now. Try again in a moment."
+            else "Web search needs your Groq key (Settings › Rovian Intelligence).") to emptyList()
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text",
                 "Search the web and answer factually and concisely with concrete facts, numbers and dates. Today is ${java.util.Date()}."))))
@@ -117,20 +124,58 @@ class AiClient(private val prefs: NebulaPrefs) {
         @Suppress("UNREACHABLE_CODE") "" to emptyList()
     }
 
-    /** Checks a Gemini key (or the saved one) with a tiny request. */
+    /** Groq's browser search on its brain model. Null when it can't answer, so Gemini can try. */
+    private fun groqSearch(t: Target, query: String): Pair<String, List<Source>>? {
+        val body = JSONObject().put("model", GROQ_MODEL).put("temperature", 0.2)
+            .put("messages", JSONArray()
+                .put(JSONObject().put("role", "system").put("content",
+                    "Search the web and answer factually and concisely with concrete facts, numbers and dates. Today is ${java.util.Date()}."))
+                .put(JSONObject().put("role", "user").put("content", query)))
+            .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
+            .put("tool_choice", "required")
+        return try {
+            val msg = JSONObject(request(t, "/chat/completions", body.toString()))
+                .optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message") ?: return null
+            // Citations come back inline as 【2†L6-L10】; the sources, where Groq lists them, sit in executed_tools.
+            val text = msg.optString("content").replace(Regex("【[^】]*】"), "").replace(Regex(" {2,}"), " ").trim()
+            if (text.isBlank()) return null
+            val out = mutableListOf<Source>()
+            val tools = msg.optJSONArray("executed_tools") ?: JSONArray()
+            for (i in 0 until tools.length()) {
+                val results = tools.optJSONObject(i)?.optJSONObject("search_results")?.optJSONArray("results") ?: continue
+                for (j in 0 until results.length()) {
+                    val r = results.optJSONObject(j) ?: continue
+                    val url = r.optString("url")
+                    if (url.startsWith("http") && out.none { it.url == url }) out += Source(r.optString("title").ifBlank { "Source" }, url)
+                }
+            }
+            text to out.take(4)
+        } catch (e: ApiError) { null } catch (e: Spoken) { null }
+    }
+
+    /** Checks the brain's Groq key (or the saved one) with a tiny request. */
     suspend fun test(rawKey: String): String = withContext(Dispatchers.IO) {
+        val key = NebulaPrefs.cleanKey(rawKey.ifBlank { prefs.groqKey })
+        if (key.length < 20) return@withContext "That doesn't look like a full key (${key.length} characters)."
+        hello(Target("Groq", GROQ, key, GROQ_MODEL, GROQ_MODEL), "Connected to Groq")
+    }
+
+    /** Checks the Gemini key that Nebula's voice, Live and pictures use. */
+    suspend fun testGemini(rawKey: String = ""): String = withContext(Dispatchers.IO) {
         val key = NebulaPrefs.cleanKey(rawKey.ifBlank { prefs.geminiKey })
         if (key.length < 20) return@withContext "That doesn't look like a full key (${key.length} characters)."
-        try {
-            val body = JSONObject().put("model", GEMINI_MODEL)
-                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Say hello in five words.")))
-            val json = JSONObject(request(Target("Gemini", GEMINI, key, GEMINI_MODEL, GEMINI_MODEL), "/chat/completions", body.toString()))
-            "Connected to Gemini. Nebula says: " +
-                json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty().trim()
-        } catch (e: ApiError) {
-            val s = toSpoken(e); s.spoken + (s.detail?.let { "\n\nGemini says: $it" } ?: "")
-        } catch (e: Spoken) { e.spoken }
+        hello(Target("Gemini", GEMINI, key, GEMINI_MODEL, GEMINI_MODEL), "Connected to Gemini")
     }
+
+    private fun hello(t: Target, ok: String): String = try {
+        val body = JSONObject().put("model", t.model)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Say hello in five words.")))
+        if (t.name == "Groq") body.put("reasoning_effort", "low")
+        val json = JSONObject(request(t, "/chat/completions", body.toString()))
+        "$ok. Nebula says: " + json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty().trim()
+    } catch (e: ApiError) {
+        val s = toSpoken(e); s.spoken + (s.detail?.let { "\n\n${t.name} says: $it" } ?: "")
+    } catch (e: Spoken) { e.spoken }
 
     // ---------------------------------------------------------------- HTTP
 
@@ -182,7 +227,7 @@ class AiClient(private val prefs: NebulaPrefs) {
         const val GEMINI_MODEL = "gemini-3.8-flash"
         const val OPENAI_MODEL = "gpt-6.3-astra"
         const val GROQ = "https://api.groq.com/openai/v1"
-        /** Groq's production model (verified on console.groq.com/docs/models, Dec 2026). Text only. */
+        /** Groq's production model and Nebula's brain (console.groq.com/docs/models, Dec 2026). Text only; tools and browser search. */
         const val GROQ_MODEL = "openai/gpt-oss-120b"
     }
 }
