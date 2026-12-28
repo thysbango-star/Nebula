@@ -111,8 +111,9 @@ class TaskEngine private constructor(private val context: Context) {
         com.nebula.assistant.iridium.Iridium.request(text)
         jobs[conversationId]?.cancel()
         jobs[conversationId] = scope.launch {
-            // A hard limit, so Nebula never thinks for minutes: a minute for voice, a few for chat tasks.
-            val limit = if (conversationId in spoken) 60_000L else 240_000L
+            // A hard limit, so Nebula never thinks for minutes: a minute and a half for voice (room to wait out Groq's
+            // per-minute limit or hand over to the next provider), a few minutes for chat tasks.
+            val limit = if (conversationId in spoken) 90_000L else 240_000L
             val r = awake {
                 try { kotlinx.coroutines.withTimeout(limit) { handle(conversationId, text) } }
                 catch (e: kotlinx.coroutines.TimeoutCancellationException) { fail(conversationId, null, com.nebula.assistant.rovian.Stream.Failed(408, "turn limit")) }
@@ -422,6 +423,8 @@ class TaskEngine private constructor(private val context: Context) {
         401, 403 -> "My Groq key isn't working. Check it in Settings, and tap Check connections there to see why."
         402 -> "My AI account needs attention before I can answer. Tap Check connections in Settings."
         408 -> "Sorry, that took too long, so I stopped. Want to try again?"
+        413 -> "That was too much for me in one go. Try a shorter request, or start a new chat."
+        429 -> "My AI plan is at its limit for this minute. Give me a moment and ask again."
         else -> "Sorry, I couldn't get through just now. Give it another go in a moment."
     }
 

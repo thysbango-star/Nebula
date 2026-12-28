@@ -84,7 +84,29 @@ object Router {
 
 /** One streaming, cancellable client for any OpenAI-compatible provider. */
 object Stream {
-    class Failed(val code: Int, msg: String) : Exception(msg)
+    /** [retryAfter]: seconds the provider asked us to wait (Groq's free plan says "try again in 11.2s"). */
+    class Failed(val code: Int, msg: String, val retryAfter: Double? = null) : Exception(msg)
+
+    /** Reads "try again in 11.2s", "in 450ms" or "in 1m3.5s" from a provider's error message. */
+    fun waitHint(msg: String): Double? {
+        val m = Regex("try again in (?:(\\d+)m)?([0-9.]+)(ms|s)", RegexOption.IGNORE_CASE).find(msg) ?: return null
+        val v = m.groupValues[2].toDoubleOrNull() ?: return null
+        return (m.groupValues[1].toDoubleOrNull() ?: 0.0) * 60 + if (m.groupValues[3].lowercase() == "ms") v / 1000 else v
+    }
+
+    /** A copy of the conversation with long tool results and old screen readings cut down, for a provider that says the request is too big. */
+    fun slim(messages: JSONArray): JSONArray {
+        val out = JSONArray(messages.toString())
+        val last = out.length() - 1
+        for (i in 0 until out.length()) {
+            val m = out.optJSONObject(i) ?: continue
+            if (m.optString("role") == "system") continue
+            val c = m.opt("content") as? String ?: continue
+            val cap = if (i >= last - 1) 3000 else 500
+            if (c.length > cap) m.put("content", c.take(cap) + " [shortened]")
+        }
+        return out
+    }
 
     data class Out(val message: JSONObject, val model: ModelEntry)
 
@@ -99,7 +121,10 @@ object Stream {
         if (m.provider == Provider.GROQ) body.put("reasoning_effort", if (cat == Category.FAST) "low" else "medium")
         if (tools != null && tools.length() > 0 && m.tools) body.put("tools", tools).put("tool_choice", "auto")
         val c = (URL("${m.provider.base}/chat/completions").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; doOutput = true; connectTimeout = 12_000; readTimeout = 35_000
+            // Groq streams within a second or two, so a silent Groq is a stuck one: give up on it soon enough that
+            // the next provider still has time inside the voice minute.
+            val groq = m.provider == Provider.GROQ
+            requestMethod = "POST"; doOutput = true; connectTimeout = if (groq) 8_000 else 12_000; readTimeout = if (groq) 20_000 else 35_000
             setRequestProperty("Authorization", "Bearer $key"); setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "text/event-stream")
         }
@@ -111,7 +136,8 @@ object Stream {
                 // No credit / billing problems come back as 429 too: that isn't "busy", so say what it is.
                 val noCredit = Regex("insufficient_quota|quota|billing|credit", RegexOption.IGNORE_CASE).containsMatchIn(err)
                     && !Regex("per minute|rate limit|RPM|TPM", RegexOption.IGNORE_CASE).containsMatchIn(err)
-                throw Failed(if (noCredit) 402 else c.responseCode, msg.ifBlank { "HTTP ${c.responseCode}" })
+                val wait = c.getHeaderField("retry-after")?.toDoubleOrNull() ?: waitHint(msg)
+                throw Failed(if (noCredit) 402 else c.responseCode, msg.ifBlank { "HTTP ${c.responseCode}" }, wait)
             }
             val text = StringBuilder()
             val calls = sortedMapOf<Int, JSONObject>()
@@ -123,6 +149,8 @@ object Stream {
                     val data = line.removePrefix("data:").trim()
                     if (data == "[DONE]") break
                     val d = runCatching { JSONObject(data) }.getOrNull() ?: continue
+                    // An error in the middle of the stream (Groq sends these): say so instead of ending with an empty answer.
+                    d.optJSONObject("error")?.let { e -> throw Failed(502, e.optString("message").ifBlank { "The AI stopped mid-answer." }, waitHint(e.optString("message"))) }
                     val delta = d.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
                     delta.optString("content").takeIf { it.isNotEmpty() && it != "null" }?.let { text.append(it); onText(text.toString()) }
                     val tc = delta.optJSONArray("tool_calls") ?: continue
@@ -158,16 +186,24 @@ object Stream {
         for ((i, m) in list.withIndex()) {
             onModel(m)
             var waits = 0
+            var msgs = messages
+            var slimmed = false
             while (true) {
-                try { return chat(m, Registry.keyFor(m.provider, prefs), messages, tools, onText, cat) }
+                try { return chat(m, Registry.keyFor(m.provider, prefs), msgs, tools, onText, cat) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Failed) {
                     last = e
                     // An account that can't answer (no credit, key refused) is set aside for a while instead of retried.
                     if (e.code == 402) Registry.bench(m.provider, 60)
                     if (e.code == 401 || e.code == 403) Registry.bench(m.provider, 10)
-                    // Briefly busy and nowhere else to go: one short wait, never minutes.
-                    if (e.code == 429 && i == list.lastIndex && waits < 1) { waits++; kotlinx.coroutines.delay(3_000L); continue }
+                    // Groq's free plan counts tokens per minute and says how long to wait. A short wait keeps the brain on
+                    // Groq instead of handing over; with nowhere else to go, one short wait anyway. Never minutes.
+                    val wait = e.retryAfter
+                    if (e.code == 429 && waits < 1 && ((wait != null && wait <= 12.0) || i == list.lastIndex)) {
+                        waits++; kotlinx.coroutines.delay(((wait ?: 3.0).coerceIn(1.0, 12.0) * 1000).toLong()); continue
+                    }
+                    // Too big for the per-minute allowance: send a slimmer copy once before giving up on this provider.
+                    if (e.code == 413 && !slimmed) { slimmed = true; msgs = slim(msgs); continue }
                     break
                 }
                 catch (e: java.net.SocketTimeoutException) { last = Failed(408, "No answer in time"); break }
