@@ -33,25 +33,26 @@ object Hearing {
         val openai = NebulaPrefs.cleanKey(prefs.openaiKey)
         val groq = NebulaPrefs.cleanKey(prefs.groqKey)
         if (gemini.isEmpty() && openai.isEmpty() && groq.isEmpty()) throw IllegalStateException("I need my AI key first. Add your Groq key in Nebula's settings.")
-        val backup: (() -> String)? = when {
-            gemini.isNotEmpty() && openai.isNotEmpty() -> { { whisper(prefs, openai, wav, coaching) } }
-            gemini.isNotEmpty() && groq.isNotEmpty() -> { { whisper(prefs, groq, wav, coaching, GROQ_BASE, GROQ_WHISPER) } }
-            openai.isNotEmpty() && groq.isNotEmpty() -> { { whisper(prefs, groq, wav, coaching, GROQ_BASE, GROQ_WHISPER) } }
-            else -> null
-        }
-        try {
-            val t = when {
-                gemini.isNotEmpty() -> gemini(prefs, gemini, wav, coaching)
-                openai.isNotEmpty() -> whisper(prefs, openai, wav, coaching)
-                else -> whisper(prefs, groq, wav, coaching, GROQ_BASE, GROQ_WHISPER)
+        // Groq's Whisper hears first: it answers in about a second. Gemini, then OpenAI, step in if it can't.
+        val ears = buildList<() -> String> {
+            if (groq.isNotEmpty()) add { whisper(prefs, groq, wav, coaching, GROQ_BASE, GROQ_WHISPER) }
+            if (gemini.isNotEmpty()) add { gemini(prefs, gemini, wav, coaching) }
+            if (openai.isNotEmpty()) add { whisper(prefs, openai, wav, coaching) }
+        }.let { if (attempt == 0) it else it.take(1) }
+        var last: Exception = IllegalStateException("Sorry, I didn't catch that. Say it again?")
+        for (hear in ears) {
+            try {
+                val t = hear()
+                // Unclear, or in a different writing system from the user's language: treat it as "didn't catch that".
+                return@withContext if (t.contains("[unclear]", ignoreCase = true) || Lang.wrongScript(t, prefs.voiceLanguage)) "" else t
+            } catch (e: java.net.UnknownHostException) { throw IllegalStateException("I can't reach the internet right now.")
+            } catch (e: IllegalStateException) { last = e
+            } catch (e: java.io.IOException) {
+                // A slow or dropped connection moves on to the next ear instead of ending the turn with "timeout".
+                last = IllegalStateException("Sorry, I couldn't hear that in time. Say it again?")
             }
-            // Unclear, or in a different writing system from the user's language: treat it as "didn't catch that".
-            if (t.contains("[unclear]", ignoreCase = true) || Lang.wrongScript(t, prefs.voiceLanguage)) "" else t
-        } catch (e: java.net.UnknownHostException) { throw IllegalStateException("I can't reach the internet right now.")
-        } catch (e: IllegalStateException) {
-            // A hiccup and there's a second key: try that once before giving up.
-            if (backup != null && attempt == 0) backup() else throw e
         }
+        throw last
     }
 
     private fun gemini(prefs: NebulaPrefs, key: String, wav: ByteArray, coaching: Boolean): String {

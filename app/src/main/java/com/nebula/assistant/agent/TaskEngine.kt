@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -192,12 +193,24 @@ class TaskEngine private constructor(private val context: Context) {
     private suspend fun screenContext(run: Run) {
         if (!prefs.screenShare) return
         val ax = NebulaAccessibility.instance ?: return
+        // Nebula's own app on screen shows the AI nothing but this chat, so there's nothing to look at.
+        val nebulaOnScreen = runCatching {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }.getOrDefault(false)
+        if (nebulaOnScreen) return
         setActivity(run.conversationId, "Looking at your screen…")
         val img = runCatching { ax.screenshotJpeg() }.getOrNull() ?: return
-        val seen = runCatching {
-            ai.vision("Describe this phone screen for an assistant who will help the user with it: which app, what's shown, " +
-                "all important text (names, messages, numbers, prices, questions), and anything the user is likely asking about. Be concise but complete.", img)
-        }.getOrNull()?.takeIf { it.isNotBlank() && !it.startsWith("Vision isn't available") } ?: return
+        // A look is a nice extra, never a reason to wait: if the picture model hasn't answered in 6 s, answer without it.
+        // (Awaited from the side, because a slow connection can't be interrupted from inside.)
+        val look = scope.async(Dispatchers.IO) {
+            runCatching {
+                ai.vision("Describe this phone screen for an assistant who will help the user with it: which app, what's shown, " +
+                    "all important text (names, messages, numbers, prices, questions), and anything the user is likely asking about. Be concise but complete.", img)
+            }.getOrNull()
+        }
+        val seen = kotlinx.coroutines.withTimeoutOrNull(6_000) { look.await() }
+            ?.takeIf { it.isNotBlank() && !it.startsWith("Vision isn't available") }
+        if (seen == null) { look.cancel(); setActivity(run.conversationId, "Thinking…"); return }
         // Attach it to the user's latest message so the AI reads it as context, not as a request.
         for (i in run.messages.length() - 1 downTo 0) {
             val m = run.messages.optJSONObject(i) ?: continue
