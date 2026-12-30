@@ -53,7 +53,9 @@ class CloudPreviewActivity : ComponentActivity() {
                             s < 6f -> VoiceState.update { it.copy(phase = VoiceState.Phase.LISTENING,
                                 level = if (s < 1.2f) 0f else (0.3f + 0.42f * abs(sin(s * 7.3f) * sin(s * 2.1f + 1f))).coerceIn(0f, 1f)) }
                             s < 9f -> VoiceState.update { it.copy(phase = VoiceState.Phase.THINKING, level = 0f) }
-                            s < 14f -> VoiceState.update { it.copy(phase = VoiceState.Phase.SPEAKING, level = (0.25f + 0.4f * abs(sin(s * 6.1f))).coerceIn(0f, 1f)) }
+                            s < 14f -> VoiceState.update { it.copy(phase = VoiceState.Phase.SPEAKING, level = (0.25f + 0.4f * abs(sin(s * 6.1f))).coerceIn(0f, 1f),
+                                // A long answer, so the walk shows the pill grown into a panel keeping its shape.
+                                reply = "It's a light drizzle today, with temperatures around 27 to 28 °C, a 52% chance of rain overall and a 95% chance during the peak hour. The UV index tops out at about 10, and the air quality is moderate.") }
                             else -> VoiceState.update { it.copy(phase = VoiceState.Phase.LISTENING, level = 0.05f) }
                         }
                         delay(50)
