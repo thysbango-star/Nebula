@@ -342,7 +342,7 @@ private fun NightPill(corner: Dp, lift: Float = 0f, light: UnderlightState? = nu
             if (clouds != null && shader != null) {
                 // Liquid Glass with clouds: the misty cloud is the pill's fill; the underlight's light sits on top of it.
                 clouds.state.t; clouds.state.level
-                drawRect(CloudEngine.brush(shader, size.width, size.height, 1, clouds.state, clouds.theme, sweep, 1f - lift))
+                drawRect(CloudEngine.brush(shader, size.width, size.height, 1, clouds.state, clouds.theme, sweep, 1f - lift, corner.toPx()))
                 if (light != null) drawUnderlight(light, corner.toPx(), glass = 0f, lite = lite, alpha = (1f - lift) * 0.85f)
             } else if (light != null) drawUnderlight(light, corner.toPx(), glass = 1f, lite = lite, alpha = 1f - lift)
             // the + sheet lifts to a graphite glass

@@ -89,6 +89,7 @@ uniform float violet;
 uniform float magenta;
 uniform float sweep;
 uniform float alphaMul;
+uniform float corner;
 
 float hsh(float2 p) { p = fract(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float nse(float2 p) {
@@ -98,6 +99,9 @@ float nse(float2 p) {
 float fb3(float2 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 3; i++) { v += a * nse(p); p = p * 2.03 + float2(1.7, 9.2); a *= 0.5; } return v; }
 float fb5(float2 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 5; i++) { v += a * nse(p); p = p * 2.03 + float2(8.3, 2.8); a *= 0.5; } return v; }
 float sdCap(float2 p, float hw, float hh) { p.x = max(abs(p.x) - (hw - hh), 0.0); return length(p) - hh; }
+// A rounded rectangle: the pill keeps its corner radius when it grows into a tall answer panel, instead of
+// turning into a huge dome (a capsule's radius is half its height).
+float sdRR(float2 p, float2 b, float r) { float2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 
 half4 main(float2 fc) {
     float2 c = res * 0.5;
@@ -115,15 +119,16 @@ half4 main(float2 fc) {
         yn = clamp(0.5 + 0.55 * dot(normalize(float2(-0.55, 0.75)), dp), 0.0, 1.0);
         xn = 0.5; edgeT = z; dist = 0.0;
     } else {
-        r = res.y * 0.5;
+        float hh = res.y * 0.5;
         float hw = res.x * 0.5;
-        dist = sdCap(lp, hw, r);
+        r = corner > 0.5 ? min(corner, hh) : hh;
+        dist = sdRR(lp, float2(hw, hh), r);
         a = clamp(0.5 - dist, 0.0, 1.0);
         if (a <= 0.0) { return half4(0.0); }
         edgeT = clamp(-dist / r, 0.0, 1.0);
         z = edgeT;
         p = float2(lp.x / r * 0.5, lp.y / r * 0.85) + float2(3.1, 1.7) + float2(0.05 * t, 0.0);
-        yn = lp.y / r * 0.5 + 0.5; xn = lp.x / hw * 0.5 + 0.5;
+        yn = lp.y / hh * 0.5 + 0.5; xn = lp.x / hw * 0.5 + 0.5;
     }
     float2 q = float2(fb3(p + 0.06 * t), fb3(p + float2(5.2, 1.3) - 0.06 * t));
     float2 rr = float2(fb3(p + 2.5 * q + float2(1.7, 9.2) + 0.12 * t), fb3(p + 2.5 * q + float2(8.3, 2.8) + 0.126 * t));
@@ -172,8 +177,9 @@ half4 main(float2 fc) {
     /** Holds the shader as Any so older Android never loads the RuntimeShader class. */
     fun make(): Any? = if (gpu) CloudAgsl.make() else null
 
-    fun brush(shader: Any, w: Float, h: Float, shape: Int, st: CloudState, theme: NebulaTheme, sweep: Float = -1f, alpha: Float = 1f): Brush =
-        CloudAgsl.brush(shader, w, h, shape, st, theme, sweep, alpha)
+    /** [corner]: the pill's corner radius in px (0 = a capsule, half the height). */
+    fun brush(shader: Any, w: Float, h: Float, shape: Int, st: CloudState, theme: NebulaTheme, sweep: Float = -1f, alpha: Float = 1f, corner: Float = 0f): Brush =
+        CloudAgsl.brush(shader, w, h, shape, st, theme, sweep, alpha, corner)
 }
 
 /** Android 10–12: the sphere drawn as a gradient with soft cloud blobs drifting in it. */
@@ -197,7 +203,7 @@ fun DrawScope.drawCloudSphereFallback(st: CloudState, theme: NebulaTheme) {
 @androidx.annotation.RequiresApi(33)
 private object CloudAgsl {
     fun make(): Any = android.graphics.RuntimeShader(CloudEngine.AGSL)
-    fun brush(any: Any, w: Float, h: Float, shape: Int, st: CloudState, theme: NebulaTheme, sweep: Float, alpha: Float): Brush {
+    fun brush(any: Any, w: Float, h: Float, shape: Int, st: CloudState, theme: NebulaTheme, sweep: Float, alpha: Float, corner: Float = 0f): Brush {
         val s = any as android.graphics.RuntimeShader
         fun col(name: String, c: Color) = s.setFloatUniform(name, c.red, c.green, c.blue)
         s.setFloatUniform("res", w, h)
@@ -211,6 +217,7 @@ private object CloudAgsl {
         s.setFloatUniform("magenta", st.magenta)
         s.setFloatUniform("sweep", sweep)
         s.setFloatUniform("alphaMul", alpha)
+        s.setFloatUniform("corner", corner)
         return ShaderBrush(s)
     }
 }

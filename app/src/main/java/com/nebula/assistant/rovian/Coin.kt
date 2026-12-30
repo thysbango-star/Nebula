@@ -71,6 +71,9 @@ object Coin {
     fun tidy(reply: String): String {
         var r = reply.trim()
         repeat(2) { val n = r.replace(closer, "").trim(); if (n.isNotEmpty()) r = n }
+        // "If you need more details, just let me know." loses its closer; drop the half sentence left behind too.
+        val dangling = Regex("""(?<=[.!?])\s+[^.!?]*,$""")
+        r.replace(dangling, "").trim().let { if (it.isNotEmpty()) r = it }
         return r
     }
 

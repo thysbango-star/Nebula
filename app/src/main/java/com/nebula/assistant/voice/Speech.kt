@@ -223,8 +223,9 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
 
     private fun geminiChunk(text: String): Pair<ByteArray, String>? {
         val key = prefs.geminiKey.trim().ifEmpty { return null }
-        val prompt = "Say this warmly, calmly and naturally, like a friendly person talking, not reading: $text"
-        val body = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text", prompt)))))
+        // Only the words to say: an instruction in front ("Say this warmly…") was sometimes read out loud.
+        // The warmth comes from the chosen voice.
+        val body = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text", text)))))
             .put("generationConfig", JSONObject().put("responseModalities", org.json.JSONArray().put("AUDIO"))
                 .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.liveVoice)))))
         val raw = post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent", mapOf("x-goog-api-key" to key), body) ?: return null
@@ -233,7 +234,22 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
         }.getOrNull() ?: run { lastProblem = "Gemini voice returned no audio."; return null }
         val pcm = android.util.Base64.decode(part.optString("data"), android.util.Base64.DEFAULT)
         val rate = Regex("rate=(\\d+)").find(part.optString("mimeType"))?.groupValues?.get(1)?.toIntOrNull() ?: 24000
-        return wav(pcm, rate) to "wav"
+        return wav(soften(pcm, rate), rate) to "wav"
+    }
+
+    /** A 20 ms fade at each end of a clip, so the voice never starts or stops with a click of static. */
+    private fun soften(pcm: ByteArray, rate: Int): ByteArray {
+        val out = pcm.copyOf(); val n = out.size / 2
+        val f = (rate / 50).coerceAtMost(n / 2)
+        for (i in 0 until f) {
+            val g = i.toFloat() / f
+            for (idx in intArrayOf(i, n - 1 - i)) {
+                val s = ((out[idx * 2 + 1].toInt() shl 8) or (out[idx * 2].toInt() and 0xFF)).toShort().toInt()
+                val v = (s * g).toInt()
+                out[idx * 2] = (v and 0xFF).toByte(); out[idx * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+            }
+        }
+        return out
     }
 
     private fun wav(pcm: ByteArray, rate: Int): ByteArray {
@@ -249,7 +265,7 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
             .put("voice_settings", JSONObject().put("stability", 0.5).put("similarity_boost", 0.8).put("style", 0.15).put("use_speaker_boost", true))
         // Raw 24 kHz PCM, wrapped as WAV here: clean audio, and the island's light can follow it exactly.
         return post("https://api.elevenlabs.io/v1/text-to-speech/${prefs.elevenVoice}?output_format=pcm_24000", mapOf("xi-api-key" to key), body)
-            ?.let { VoiceEnvelope.wav(it, 24000) to "wav" }
+            ?.let { VoiceEnvelope.wav(soften(it, 24000), 24000) to "wav" }
     }
 
     private fun post(url: String, headers: Map<String, String>, body: JSONObject): ByteArray? = try {
