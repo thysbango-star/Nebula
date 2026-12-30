@@ -411,9 +411,12 @@ class TaskEngine private constructor(private val context: Context) {
         val spoken = (e as? AiClient.Spoken)?.spoken ?: (e as? com.nebula.assistant.rovian.Stream.Failed)?.let { friendly(it) }
             ?: if (e is java.net.SocketTimeoutException || e is java.io.IOException) "Sorry, I couldn't get through just now. Give it another go in a moment."
             else "Sorry, that one didn't work. Give it another go?"
+        // The real cause, under the friendly line in the chat (not spoken), so a failure always says why.
+        val why = com.nebula.assistant.rovian.Stream.lastWhy.also { com.nebula.assistant.rovian.Stream.lastWhy = null }
+        val shown = if (why != null) "$spoken\n\nWhy: $why" else spoken
         val tid = taskId ?: Store.tasks.value.firstOrNull { it.conversationId == conversationId && it.status == TaskStatus.IN_PROGRESS }?.id
         tid?.let { Store.updateTask(it) { t -> t.copy(status = TaskStatus.FAILED, summary = spoken, input = null) } }
-        Store.addMessage(conversationId, ChatMessage(role = "error", text = spoken, taskId = tid))
+        Store.addMessage(conversationId, ChatMessage(role = "error", text = shown, taskId = tid))
         Sounds.play(context, NebulaSound.FAILURE)
         return Result(spoken, tid, if (tid != null) TaskStatus.FAILED else null, false)
     }
