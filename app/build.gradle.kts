@@ -113,6 +113,8 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // Bump: phone-to-phone links for contact cards and photos (Bluetooth + Wi-Fi Direct, no internet needed)
     implementation("com.google.android.gms:play-services-nearby:19.3.0")
+    // Play services brings an old Fragment library; the Activity Result APIs need 1.3 or newer.
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     // Nebula 3.6: Live (WebSocket to Gemini Live) and Camera Live
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     val camerax = "1.4.1"
