@@ -200,7 +200,8 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
     }
     val cloud = rememberCloud(cloudMood, s.level, reduced)
     val cloudTheme = remember { com.nebula.assistant.ui.app.Themes.load(ctx) }.let { com.nebula.assistant.ui.app.Themes.selected.value }
-    val clouds = if (CloudEngine.gpu) CloudLayer(cloud, cloudTheme) else null
+    // The redesign: no clouds behind the words any more. Solid dark glass, and the light runs round the edge instead.
+    val clouds: CloudLayer? = null
     val glowAmt by animateFloatAsState(when (liquidMood) { LiquidEngine.Mood.IDLE -> 0.25f; LiquidEngine.Mood.THINKING -> 0.75f; else -> 1f } *
         (if (presence == Presence.COMPACT) 0.5f else 1f), tween(450), label = "glow")
     val density = LocalDensity.current
@@ -223,7 +224,17 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
             .graphicsLayer { translationY = drag.value + 12.dp.toPx() + (1f - e) * 26.dp.toPx(); alpha = shown * e }
             .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded) else Modifier),
             alpha = 0.75f * glowAmt * (1f - sheet), grain = 0f, soft = if (android.os.Build.VERSION.SDK_INT >= 31) 0f else 1f)
-        NightPill(corner, lift = sheet, light = under, lite = lite, clouds = clouds, sweep = if (e < 0.995f) -0.25f + e * 1.5f else -1f, modifier = Modifier
+        val spin = when (presence) { Presence.PROCESSING -> 257f; Presence.RESPONDING -> 150f; Presence.COMPACT -> 60f; else -> 112f }
+        // How bright the rim is, and how much the voice adds to it (read live while drawing).
+        val (rimBase, rimVoice) = when (presence) {
+            Presence.PROCESSING -> 0.95f to 0f
+            Presence.RESPONDING -> if (s.phase == VoiceState.Phase.SPEAKING) 0.55f to 0.45f else 0.45f to 0f
+            Presence.COMPACT -> 0.4f to 0f
+            else -> 0.55f to 0.45f
+        }
+        val dim = if (s.phase == VoiceState.Phase.ERROR) 0.35f else 1f
+        NightPill(corner, lift = sheet, light = under, lite = lite, clouds = clouds, sweep = if (e < 0.995f) -0.25f + e * 1.5f else -1f,
+            rim = engine, spin = spin, rimBase = rimBase * dim, rimVoice = rimVoice * dim, modifier = Modifier
             .graphicsLayer {
                 alpha = shown * (e * 2.2f).coerceAtMost(1f)
                 translationY = drag.value + (1f - shown) * 18.dp.toPx() + (1f - e) * 26.dp.toPx()
@@ -265,8 +276,12 @@ fun CallIsland(onPlus: () -> Unit, onLive: (screen: Boolean) -> Unit, liveReady:
                 AnimatedVisibility(answer != null,
                     enter = fadeIn(spring(stiffness = 400f)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = 330f), expandFrom = Alignment.Bottom),
                     exit = fadeOut(spring(stiffness = 700f)) + shrinkVertically(spring(dampingRatio = 1f, stiffness = 520f), shrinkTowards = Alignment.Bottom)) {
-                    Text(answer.orEmpty(), color = Color.White, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 7, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp))
+                    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 2.dp)) {
+                        if (s.transcript.isNotBlank()) Text(s.transcript, color = Color(0xFF8F96A6), fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
+                        Text(answer.orEmpty(), color = Color.White, fontSize = 18.sp, lineHeight = 25.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                    }
                 }
                 // Swap contents only once the glass is mostly its new width, so nothing looks squeezed mid-morph.
                 val compactness = ((full - width) / (full - 184.dp)).coerceIn(0f, 1f)
@@ -311,7 +326,7 @@ private fun Above(modifier: Modifier, actions: Boolean, share: Boolean, liveRead
 private val PillTop = Color(0xFF030303)
 private val PillBottom = Color(0xFF1E1D25)
 private val PillRim = Color(0xFF33314A)
-private val MicBlue = Color(0xFF2B50A6)
+private val MicBlue = Color(0xFF1F6BFF)
 
 /**
  * The call-up surface: an opaque near-black capsule (nothing behind shows through), pure black across the top,
@@ -319,6 +334,7 @@ private val MicBlue = Color(0xFF2B50A6)
  */
 @Composable
 private fun NightPill(corner: Dp, lift: Float = 0f, light: UnderlightState? = null, lite: Boolean = false, clouds: CloudLayer? = null, sweep: Float = -1f,
+                      rim: PillEngine? = null, spin: Float = 112f, rimBase: Float = 0.6f, rimVoice: Float = 0f,
                       modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     val shape = RoundedCornerShape(corner)
     val shader = remember { if (clouds != null) CloudEngine.make() else null }
@@ -344,7 +360,11 @@ private fun NightPill(corner: Dp, lift: Float = 0f, light: UnderlightState? = nu
                 clouds.state.t; clouds.state.level
                 drawRect(CloudEngine.brush(shader, size.width, size.height, 1, clouds.state, clouds.theme, sweep, 1f - lift, corner.toPx()))
                 if (light != null) drawUnderlight(light, corner.toPx(), glass = 0f, lite = lite, alpha = (1f - lift) * 0.85f)
-            } else if (light != null) drawUnderlight(light, corner.toPx(), glass = 1f, lite = lite, alpha = 1f - lift)
+            } else {
+                // Solid dark glass: a touch lighter at the top, deep at the bottom, so white text always reads.
+                drawRect(Brush.verticalGradient(0f to Color(0xFF1A1D29), 0.6f to Color(0xFF0E1018), 1f to Color(0xFF0B0D14)))
+                if (light != null) drawUnderlight(light, corner.toPx(), glass = 0f, lite = lite, alpha = (1f - lift) * 0.55f)
+            }
             // the + sheet lifts to a graphite glass
             if (light == null || lift > 0f) {
                 val top = androidx.compose.ui.graphics.lerp(PillTop, Color(0xFF26262B), lift)
@@ -352,6 +372,24 @@ private fun NightPill(corner: Dp, lift: Float = 0f, light: UnderlightState? = nu
                     alpha = if (light == null) 1f else lift)
             }
             drawRect(Brush.verticalGradient(0f to Color(0x24A9A6D6), 0.06f to Color.Transparent))
+            // The rim light: electric blue into violet, running round the edge; faster while Nebula thinks,
+            // brighter with the voice.
+            if (rim != null && lift < 0.99f) {
+                rim.tick
+                val rimAlpha = (rimBase + rimVoice * rim.level.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                val cx = size.width / 2f; val cy = size.height / 2f
+                val sg = android.graphics.SweepGradient(cx, cy,
+                    intArrayOf(0x005C93FF, 0xFF5C93FF.toInt(), 0xFF8B6CFF.toInt(), 0x008B6CFF, 0x005C93FF), floatArrayOf(0f, 0.2f, 0.33f, 0.5f, 1f))
+                sg.setLocalMatrix(android.graphics.Matrix().apply { setRotate((rim.clock * spin) % 360f, cx, cy) })
+                val sw = 1.6.dp.toPx(); val r = corner.toPx()
+                drawRoundRect(androidx.compose.ui.graphics.ShaderBrush(sg), topLeft = Offset(sw / 2f, sw / 2f),
+                    size = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius((r - sw / 2f).coerceAtLeast(0f)),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(sw), alpha = rimAlpha * (1f - lift))
+                drawRoundRect(Color.White.copy(alpha = 0.06f), topLeft = Offset(sw / 2f, sw / 2f),
+                    size = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius((r - sw / 2f).coerceAtLeast(0f)), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            }
         }) { content() }
 }
 

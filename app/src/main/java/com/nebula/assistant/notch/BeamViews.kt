@@ -60,7 +60,7 @@ import kotlin.math.sin
 
 private val Pink = Color(0xFFFF6FB5)
 private val BViolet = Color(0xFF1F6BFF)
-private val Violet = Color(0xFF8B6CFF)
+private val BeamViolet = Color(0xFF8B6CFF)
 private val Navy = Color(0xFF0A1233)
 private val Ice = Color(0xFFBFD4FF)
 private val Soft = Color(0xCCFFFFFF)
@@ -120,7 +120,7 @@ private fun BeamGlass() {
         val a = Offset(w * (0.25f + 0.1f * sin(t * 0.5f)), h * (0.3f + 0.15f * cos(t * 0.4f)))
         val b = Offset(w * (0.8f + 0.08f * cos(t * 0.35f)), h * (0.75f + 0.12f * sin(t * 0.45f)))
         drawCircle(Brush.radialGradient(listOf(BViolet.copy(alpha = 0.5f), Color.Transparent), a, w * 0.45f), w * 0.45f, a)
-        drawCircle(Brush.radialGradient(listOf(Violet.copy(alpha = 0.34f), Color.Transparent), b, w * 0.4f), w * 0.4f, b)
+        drawCircle(Brush.radialGradient(listOf(BeamViolet.copy(alpha = 0.34f), Color.Transparent), b, w * 0.4f), w * 0.4f, b)
         drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.18f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.22f)))
         val sx = ((t * 0.1f) % 1f) * (w + 400f) - 200f
         drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.1f), Color.Transparent), Offset(sx - 100f, 0f), Offset(sx + 60f, h)))
@@ -402,7 +402,7 @@ private fun LinkView(l: BeamUi.Link) {
                 val y = ((t * 0.5f) % 1f) * size.height
                 drawRect(Brush.verticalGradient(listOf(Color.Transparent, BViolet.copy(alpha = 0.28f), Color.Transparent), y - 18f, y + 18f), Offset(0f, y - 18f), Size(size.width, 36f))
                 val c = 18.dp.toPx(); val sw = 3.dp.toPx(); val inset = -2.dp.toPx() + sin(t * 3f) * 1.5f
-                val col = Brush.linearGradient(listOf(BViolet, Violet))
+                val col = Brush.linearGradient(listOf(BViolet, BeamViolet))
                 for ((x, y0, dx, dy) in listOf(listOf(inset, inset, 1f, 1f), listOf(size.width - inset, inset, -1f, 1f), listOf(inset, size.height - inset, 1f, -1f), listOf(size.width - inset, size.height - inset, -1f, -1f))) {
                     drawLine(col, Offset(x, y0), Offset(x + c * dx, y0), sw, StrokeCap.Round)
                     drawLine(col, Offset(x, y0), Offset(x, y0 + c * dy), sw, StrokeCap.Round)
@@ -458,7 +458,7 @@ private fun Bumping(mode: String) {
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2, 14.dp.toPx())
-            val cols = listOf(Color(0xFF5C93FF), Violet, Pink)
+            val cols = listOf(Color(0xFF5C93FF), BeamViolet, Pink)
             for (k in 0..2) {
                 val f = ((t * 0.7f) + k / 3f) % 1f
                 drawCircle(cols[k].copy(alpha = 0.6f * (1f - f)), size.width * 0.9f * f, c, style = Stroke((2.4f * (1f - f) + 0.6f).dp.toPx()))
@@ -476,9 +476,9 @@ private fun Bumping(mode: String) {
 
 /** A photo in a ring of the Beam light, or their first letter. */
 @Composable
-private fun Avatar(photo: android.graphics.Bitmap?, name: String, size: Dp) {
+private fun BeamAvatar(photo: android.graphics.Bitmap?, name: String, size: Dp) {
     val img = remember(photo) { photo?.asImageBitmap() }
-    Box(Modifier.size(size).clip(CircleShape).background(Brush.sweepGradient(listOf(Color(0xFF5C93FF), Violet, Pink, Color(0xFF5C93FF)))).padding(2.5.dp)
+    Box(Modifier.size(size).clip(CircleShape).background(Brush.sweepGradient(listOf(Color(0xFF5C93FF), BeamViolet, Pink, Color(0xFF5C93FF)))).padding(2.5.dp)
         .clip(CircleShape).background(Navy), contentAlignment = Alignment.Center) {
         if (img != null) Image(img, name, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         else Text(name.take(1).uppercase(), color = Color.White, style = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.4f).sp))
@@ -492,7 +492,7 @@ private fun ContactAsk(a: BeamUi.ContactAsk) {
     val hasCard = remember { com.nebula.assistant.bump.NebulaContact.mine(ctx) != null }
     Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 32.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.rise(0)) {
-            Avatar(a.photo, a.name, 52.dp)
+            BeamAvatar(a.photo, a.name, 52.dp)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text(a.name, color = Color.White, style = label().copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (hasCard) "Swap contact cards?" else "Make your card in Settings to share yours", color = Soft,
@@ -517,7 +517,7 @@ private fun ContactDone(d: BeamUi.ContactDone) {
     val photo = remember(card) { card?.bitmap() }
     Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 32.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.rise(0)) {
-            Avatar(photo, card?.name ?: d.name, 52.dp)
+            BeamAvatar(photo, card?.name ?: d.name, 52.dp)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text(card?.name ?: d.name, color = Color.White, style = label().copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(when {

@@ -281,6 +281,7 @@ object BumpSession {
             finished++
             if (finished >= inIds.size) {
                 BeamController.show(BeamUi.Received(theirName, saved.size, ArrayList(saved), null)); buzz(40)
+                saved.firstOrNull()?.let { com.nebula.assistant.notch.DropOverlay.arrive(app, it) }
                 main.postDelayed({ end() }, 800)
             }
         }

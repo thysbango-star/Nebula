@@ -116,6 +116,9 @@ object BeamController {
         if (items.isEmpty()) return
         lastTarget = target; lastItems = items
         discovery.stopScan(); scanJob?.cancel()
+        // The island animation: the photo you're sending pours up into the island.
+        if (target is BeamTarget.Nebula || target is BeamTarget.Bump)
+            items.firstOrNull { it.uri != null && (it.mime.startsWith("image/") || it.mime.startsWith("video/")) }?.let { com.nebula.assistant.notch.DropOverlay.pour(app, it.uri) }
         when (target) {
             BeamTarget.System -> { _ui.value = BeamUi.Sent("Android sharing", items.size, "system"); record("Quick Share & apps", items, "handed off"); later(4000) { if (_ui.value is BeamUi.Sent) close() } }
             BeamTarget.Link -> startLink(items)
@@ -258,6 +261,7 @@ object BeamController {
             onProgress = { from, p, n -> scope.launch { _ui.value = BeamUi.Receiving(from, p, n) } },
             onDone = { from, saved, text -> scope.launch {
                 buzz(40); _ui.value = BeamUi.Received(from, saved.size, saved, text)
+                saved.firstOrNull()?.let { com.nebula.assistant.notch.DropOverlay.arrive(app, it) }
                 record(from, saved.map { BeamItem(it, it.lastPathSegment ?: "file", 0, "") }, "received")
             } },
             onError = { e -> scope.launch { _ui.value = BeamUi.Failed(e, canLink = false, canRetry = false) } })
