@@ -76,6 +76,12 @@ object BeamController {
         scope.launch { delay(prefs.beamScanSeconds * 1000L); if (open) { discovery.stopScan(); (_ui.value as? BeamUi.Scanning)?.let { if (it.devices.isEmpty()) _ui.value = it.copy(note = "No Nebula devices found — try Quick Share or Beam Link") } } }
     }
 
+    /** Lets Bump drive the notch through the same Beam views. */
+    fun show(ui: BeamUi) { _ui.value = ui }
+
+    /** Set while a bumped phone's Beam is waiting for Accept or Decline. */
+    @Volatile var bumpAnswer: ((Boolean) -> Unit)? = null
+
     fun rescan() { discovery.stopScan(); scanJob?.cancel(); _ui.value = BeamUi.Idle; open() }
 
     fun close() {
@@ -84,6 +90,8 @@ object BeamController {
         discovery.stopScan()
         stopLink()
         pendingOffer?.complete(false); pendingOffer = null
+        bumpAnswer?.invoke(false); bumpAnswer = null
+        com.nebula.assistant.bump.BumpSession.end()
         if (!visible) stopReceiver()
         _ui.value = BeamUi.Idle
     }
@@ -91,13 +99,14 @@ object BeamController {
     /** A target was tapped: pick what to send (system pickers need an Activity). */
     fun pick(target: BeamTarget) {
         lastTarget = target
-        val t = when (target) { is BeamTarget.Nebula -> "nebula:${target.device.id}"; BeamTarget.System -> "system"; BeamTarget.Link -> "link" }
+        val t = when (target) { is BeamTarget.Nebula -> "nebula:${target.device.id}"; BeamTarget.System -> "system"; BeamTarget.Link -> "link"; is BeamTarget.Bump -> "bump" }
         app.startActivity(Intent(app, BeamActivity::class.java).putExtra("target", t).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun target(key: String): BeamTarget? = when {
         key == "system" -> BeamTarget.System
         key == "link" -> BeamTarget.Link
+        key == "bump" -> BeamTarget.Bump(com.nebula.assistant.bump.BumpSession.name.ifBlank { "the other phone" })
         key.startsWith("nebula:") -> discovery.devices.value.firstOrNull { it.id == key.removePrefix("nebula:") }?.let { BeamTarget.Nebula(it) }
         else -> null
     }
@@ -111,6 +120,7 @@ object BeamController {
             BeamTarget.System -> { _ui.value = BeamUi.Sent("Android sharing", items.size, "system"); record("Quick Share & apps", items, "handed off"); later(4000) { if (_ui.value is BeamUi.Sent) close() } }
             BeamTarget.Link -> startLink(items)
             is BeamTarget.Nebula -> sendNebula(target.device, items)
+            is BeamTarget.Bump -> com.nebula.assistant.bump.BumpSession.sendFiles(items)
         }
     }
 
@@ -257,8 +267,13 @@ object BeamController {
     }
     private fun stopReceiver() { discovery.hide(); receiver?.stop(); receiver = null }
 
-    fun accept() { pendingOffer?.complete(true); pendingOffer = null }
-    fun decline() { pendingOffer?.complete(false); pendingOffer = null; close() }
+    fun accept() { bumpAnswer?.let { bumpAnswer = null; it(true); return }; pendingOffer?.complete(true); pendingOffer = null }
+    fun decline() { bumpAnswer?.let { bumpAnswer = null; it(false); return }; pendingOffer?.complete(false); pendingOffer = null; close() }
+
+    /** Bump and hold: open Gallery or Capture to pick what goes straight to the phone you're holding. */
+    fun pickForBump(capture: Boolean) {
+        app.startActivity(Intent(app, BeamActivity::class.java).putExtra("target", "bump").putExtra("pick", if (capture) "capture" else "gallery").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 
     fun openReceived(u: Uri) {
         runCatching { app.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, app.contentResolver.getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) }

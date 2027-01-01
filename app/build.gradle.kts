@@ -111,6 +111,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Nebula Beam: QR codes for Beam Link
     implementation("com.google.zxing:core:3.5.3")
+    // Bump: phone-to-phone links for contact cards and photos (Bluetooth + Wi-Fi Direct, no internet needed)
+    implementation("com.google.android.gms:play-services-nearby:19.3.0")
     // Nebula 3.6: Live (WebSocket to Gemini Live) and Camera Live
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     val camerax = "1.4.1"

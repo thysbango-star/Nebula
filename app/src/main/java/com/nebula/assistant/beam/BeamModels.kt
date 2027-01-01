@@ -13,7 +13,9 @@ sealed class BeamTarget {
     object System : BeamTarget()
     /** A one-time page served by this phone over Wi-Fi, opened by scanning a QR code. */
     object Link : BeamTarget()
-    val label get() = when (this) { is Nebula -> device.name; System -> "Quick Share & apps"; Link -> "Beam Link" }
+    /** The phone you're holding against this one (after a bump and hold), connected directly. */
+    data class Bump(val name: String) : BeamTarget()
+    val label get() = when (this) { is Nebula -> device.name; System -> "Quick Share & apps"; Link -> "Beam Link"; is Bump -> name }
 }
 
 /** What's being sent. Files are content:// URIs from the system pickers; text is inline. */
@@ -40,6 +42,15 @@ sealed class BeamUi {
     data class Incoming(val offer: Offer) : BeamUi()
     data class Receiving(val from: String, val progress: Float, val count: Int) : BeamUi()
     data class Received(val from: String, val count: Int, val saved: List<Uri>, val text: String?) : BeamUi()
+    /** Phones just bumped: connecting to the other one ([mode] "contact" or "beam"). */
+    data class Bumping(val mode: String) : BeamUi()
+    /** Nebula Contact: their name and photo, and your choice — Share or Receive only. */
+    data class ContactAsk(val name: String, val photo: Bitmap?) : BeamUi()
+    data class ContactWait(val name: String) : BeamUi()
+    /** The swap is done: [card] is theirs (null if they didn't share); [shared] is whether yours went. */
+    data class ContactDone(val name: String, val card: com.nebula.assistant.bump.ContactCard?, val shared: Boolean) : BeamUi()
+    /** Bump and hold: pick photos in Gallery (or Capture) and they go straight to [name]. */
+    data class BumpPick(val name: String, val capture: Boolean) : BeamUi()
 }
 
 /** An incoming Beam, waiting for the user's yes or no. */

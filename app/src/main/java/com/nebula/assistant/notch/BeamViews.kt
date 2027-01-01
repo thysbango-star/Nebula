@@ -49,8 +49,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /*
- * Nebula Beam, back to the brief: Beam is the pink → violet → navy glass, everywhere — the whole island becomes
- * that gradient the moment you double-tap, with two soft lights drifting under the glass.
+ * Nebula Beam in the Rovian look: deep electric-blue glass with a blue and a violet light drifting underneath, a
+ * bright top edge and a slow sheen. The wave rolls out of the camera when phones bump.
  *
  * And it's alive: rings pulse out of the camera while it looks around, real devices pop in as bubbles, a paper
  * plane flies an arc from you to them (riding the real progress), "Sent" draws its check and throws a handful of
@@ -58,12 +58,13 @@ import kotlin.math.sin
  * Nothing is ever shown that didn't happen — no made-up devices, no fake percentages.
  */
 
-private val Pink = Color(0xFFFF5FA2)
-private val BViolet = Color(0xFF8B5CF6)
-private val Navy = Color(0xFF1E2A78)
-private val Ice = Color(0xFFBFE8FF)
+private val Pink = Color(0xFFFF6FB5)
+private val BViolet = Color(0xFF1F6BFF)
+private val Violet = Color(0xFF8B6CFF)
+private val Navy = Color(0xFF0A1233)
+private val Ice = Color(0xFFBFD4FF)
 private val Soft = Color(0xCCFFFFFF)
-private val BeamBrush = Brush.linearGradient(listOf(Pink, BViolet, Navy))
+private val BeamBrush = Brush.linearGradient(listOf(Color(0xFF4A8BFF), BViolet, Color(0xFF1852D6)))
 
 internal fun beamGeo(ui: BeamUi, full: Dp): Geo = when (ui) {
     BeamUi.Idle -> Geo(1.dp, 1.dp, 1.dp)
@@ -75,6 +76,11 @@ internal fun beamGeo(ui: BeamUi, full: Dp): Geo = when (ui) {
     is BeamUi.Link -> Geo(full, 384.dp, 38.dp)
     is BeamUi.Incoming -> Geo(full, (214 + if (ui.offer.text != null) 36 else 0).dp, 34.dp)
     is BeamUi.Received -> Geo(full, 150.dp, 34.dp)
+    is BeamUi.Bumping -> Geo(full, 104.dp, 34.dp)
+    is BeamUi.ContactAsk -> Geo(full, 156.dp, 36.dp)
+    is BeamUi.ContactWait -> Geo(300.dp, 64.dp, 32.dp)
+    is BeamUi.ContactDone -> Geo(full, if (ui.card != null) 160.dp else 124.dp, 36.dp)
+    is BeamUi.BumpPick -> Geo(full, 144.dp, 36.dp)
 }
 
 @Composable
@@ -94,6 +100,11 @@ internal fun BeamView(ui: BeamUi) {
             is BeamUi.Link -> LinkView(ui)
             is BeamUi.Incoming -> Incoming(ui)
             is BeamUi.Received -> Received(ui)
+            is BeamUi.Bumping -> Bumping(ui.mode)
+            is BeamUi.ContactAsk -> ContactAsk(ui)
+            is BeamUi.ContactWait -> Preparing("Waiting for ${ui.name}…")
+            is BeamUi.ContactDone -> ContactDone(ui)
+            is BeamUi.BumpPick -> BumpPick(ui)
         }
     }
 }
@@ -105,12 +116,12 @@ private fun BeamGlass() {
     val t by if (lite) remember { mutableFloatStateOf(0f) } else rememberClock(Unit)
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width; val h = size.height
-        drawRect(Brush.linearGradient(listOf(Pink, BViolet, Navy), Offset(0f, 0f), Offset(w, h * 1.4f)))
+        drawRect(Brush.linearGradient(listOf(Color(0xFF15214F), Color(0xFF0B1030), Color(0xFF07091A)), Offset(0f, 0f), Offset(w * 0.7f, h * 1.3f)))
         val a = Offset(w * (0.25f + 0.1f * sin(t * 0.5f)), h * (0.3f + 0.15f * cos(t * 0.4f)))
         val b = Offset(w * (0.8f + 0.08f * cos(t * 0.35f)), h * (0.75f + 0.12f * sin(t * 0.45f)))
-        drawCircle(Brush.radialGradient(listOf(Pink.light(0.3f).copy(alpha = 0.55f), Color.Transparent), a, w * 0.45f), w * 0.45f, a)
-        drawCircle(Brush.radialGradient(listOf(Color(0xFF3B82F6).copy(alpha = 0.45f), Color.Transparent), b, w * 0.4f), w * 0.4f, b)
-        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.2f), 0.18f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.18f)))
+        drawCircle(Brush.radialGradient(listOf(BViolet.copy(alpha = 0.5f), Color.Transparent), a, w * 0.45f), w * 0.45f, a)
+        drawCircle(Brush.radialGradient(listOf(Violet.copy(alpha = 0.34f), Color.Transparent), b, w * 0.4f), w * 0.4f, b)
+        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.18f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.22f)))
         val sx = ((t * 0.1f) % 1f) * (w + 400f) - 200f
         drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.1f), Color.Transparent), Offset(sx - 100f, 0f), Offset(sx + 60f, h)))
     }
@@ -348,7 +359,7 @@ private fun Incoming(i: BeamUi.Incoming) {
             Text(if (o.text != null) o.text.take(120) else o.items.take(3).joinToString(", ") { it.name } + if (o.items.size > 3) " +${o.items.size - 3}" else "",
                 color = Color.White.copy(alpha = 0.85f), style = TextStyle(fontFamily = Body, fontSize = 12.sp), maxLines = if (o.text != null) 3 else 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 10.dp).rise(1))
-            Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 6.dp).rise(2),
+            if (o.code.isNotEmpty()) Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 6.dp).rise(2),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("Check this code matches theirs", color = Soft, style = label().copy(fontSize = 11.sp, fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f))
                 Text(o.code.chunked(3).joinToString(" "), color = Color.White, style = TextStyle(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, letterSpacing = 2.sp))
@@ -391,7 +402,7 @@ private fun LinkView(l: BeamUi.Link) {
                 val y = ((t * 0.5f) % 1f) * size.height
                 drawRect(Brush.verticalGradient(listOf(Color.Transparent, BViolet.copy(alpha = 0.28f), Color.Transparent), y - 18f, y + 18f), Offset(0f, y - 18f), Size(size.width, 36f))
                 val c = 18.dp.toPx(); val sw = 3.dp.toPx(); val inset = -2.dp.toPx() + sin(t * 3f) * 1.5f
-                val col = Brush.linearGradient(listOf(Pink, BViolet))
+                val col = Brush.linearGradient(listOf(BViolet, Violet))
                 for ((x, y0, dx, dy) in listOf(listOf(inset, inset, 1f, 1f), listOf(size.width - inset, inset, -1f, 1f), listOf(inset, size.height - inset, 1f, -1f), listOf(size.width - inset, size.height - inset, -1f, -1f))) {
                     drawLine(col, Offset(x, y0), Offset(x + c * dx, y0), sw, StrokeCap.Round)
                     drawLine(col, Offset(x, y0), Offset(x, y0 + c * dy), sw, StrokeCap.Round)
@@ -431,7 +442,113 @@ private fun Round(icon: ImageVector, onClick: () -> Unit) =
 
 @Composable
 private fun Chip(label: String, primary: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Box(modifier.height(40.dp).clip(RoundedCornerShape(50)).background(if (primary) Color.White else Color.White.copy(alpha = 0.16f))
+    Box(modifier.height(44.dp).clip(RoundedCornerShape(50))
+        .then(if (primary) Modifier.background(BeamBrush) else Modifier.background(Color.White.copy(alpha = 0.12f)))
+        .border(1.dp, Color.White.copy(alpha = if (primary) 0.35f else 0.14f), RoundedCornerShape(50))
         .clickable(onClick = onClick).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = if (primary) BViolet.deep(0.25f) else Color.White, style = TextStyle(fontFamily = Body, fontWeight = FontWeight.Bold, fontSize = 13.sp), maxLines = 1)
+        Text(label, color = Color.White, style = TextStyle(fontFamily = Body, fontWeight = FontWeight.Bold, fontSize = 13.sp), maxLines = 1)
     }
+
+// ------------------------------------------------------------------ bump: the wave, swapping cards, beaming photos
+
+/** Phones just bumped: the wave rolls out of the camera in blue, violet and pink while they connect. */
+@Composable
+private fun Bumping(mode: String) {
+    val t by rememberClock(mode)
+    Box(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) {
+            val c = Offset(size.width / 2, 14.dp.toPx())
+            val cols = listOf(Color(0xFF5C93FF), Violet, Pink)
+            for (k in 0..2) {
+                val f = ((t * 0.7f) + k / 3f) % 1f
+                drawCircle(cols[k].copy(alpha = 0.6f * (1f - f)), size.width * 0.9f * f, c, style = Stroke((2.4f * (1f - f) + 0.6f).dp.toPx()))
+            }
+        }
+        Row(Modifier.fillMaxSize().padding(start = 18.dp, end = 14.dp, top = 30.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).rise(0)) {
+                Text(if (mode == "beam") "Keep them together" else "Bumped", color = Color.White, style = label().copy(fontSize = 15.sp))
+                Text(if (mode == "beam") "Connecting to Beam photos…" else "Connecting to swap cards…", color = Soft, style = label().copy(fontSize = 12.sp, fontWeight = FontWeight.Medium))
+            }
+            Round(Icons.Rounded.Close) { BeamController.close() }
+        }
+    }
+}
+
+/** A photo in a ring of the Beam light, or their first letter. */
+@Composable
+private fun Avatar(photo: android.graphics.Bitmap?, name: String, size: Dp) {
+    val img = remember(photo) { photo?.asImageBitmap() }
+    Box(Modifier.size(size).clip(CircleShape).background(Brush.sweepGradient(listOf(Color(0xFF5C93FF), Violet, Pink, Color(0xFF5C93FF)))).padding(2.5.dp)
+        .clip(CircleShape).background(Navy), contentAlignment = Alignment.Center) {
+        if (img != null) Image(img, name, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else Text(name.take(1).uppercase(), color = Color.White, style = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.4f).sp))
+    }
+}
+
+/** Nebula Contact: who it is, and your choice. Nothing of yours has gone anywhere yet. */
+@Composable
+private fun ContactAsk(a: BeamUi.ContactAsk) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val hasCard = remember { com.nebula.assistant.bump.NebulaContact.mine(ctx) != null }
+    Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 32.dp, bottom = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.rise(0)) {
+            Avatar(a.photo, a.name, 52.dp)
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text(a.name, color = Color.White, style = label().copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (hasCard) "Swap contact cards?" else "Make your card in Settings to share yours", color = Soft,
+                    style = label().copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Round(Icons.Rounded.Close) { BeamController.close() }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.rise(1)) {
+            if (hasCard) {
+                Chip("Receive only", false, Modifier.weight(1f)) { com.nebula.assistant.bump.BumpSession.chooseContact(false) }
+                Chip("Share", true, Modifier.weight(1f)) { com.nebula.assistant.bump.BumpSession.chooseContact(true) }
+            } else Chip("Get their card", true, Modifier.weight(1f)) { com.nebula.assistant.bump.BumpSession.chooseContact(false) }
+        }
+    }
+}
+
+@Composable
+private fun ContactDone(d: BeamUi.ContactDone) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val card = d.card
+    val photo = remember(card) { card?.bitmap() }
+    Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 32.dp, bottom = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.rise(0)) {
+            Avatar(photo, card?.name ?: d.name, 52.dp)
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text(card?.name ?: d.name, color = Color.White, style = label().copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(when {
+                    card != null -> listOf(card.phone, card.email).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { card.note.ifBlank { "Card received" } }
+                    d.shared -> "Your card went to them"
+                    else -> "They didn't share a card"
+                }, color = Soft, style = label().copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.rise(1)) {
+            if (card != null) Chip("Add to contacts", true, Modifier.weight(1.4f)) { com.nebula.assistant.bump.NebulaContact.addToContacts(ctx, card); BeamController.close() }
+            Chip("Done", card == null, Modifier.weight(1f)) { BeamController.close() }
+        }
+    }
+}
+
+/** Bump and hold: pick photos and they go straight to the phone you're holding. */
+@Composable
+private fun BumpPick(b: BeamUi.BumpPick) = Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 32.dp, bottom = 14.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.rise(0)) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(BeamBrush), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PhotoLibrary, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text("Beam to ${b.name}", color = Color.White, style = label().copy(fontSize = 16.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Pick photos and they go straight across", color = Soft, style = label().copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Round(Icons.Rounded.Close) { BeamController.close() }
+    }
+    Spacer(Modifier.weight(1f))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.rise(1)) {
+        Chip("Gallery", true, Modifier.weight(1f)) { BeamController.pickForBump(false) }
+        if (b.capture) Chip("Capture", false, Modifier.weight(1f)) { BeamController.pickForBump(true) }
+    }
+}

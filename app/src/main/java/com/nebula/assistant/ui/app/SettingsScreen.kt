@@ -164,6 +164,7 @@ fun SettingsScreen(prefs: NebulaPrefs, perms: List<Perm>, a: SettingsActions, ve
 
         R3cketGroup(prefs)
         SportsGroup(prefs)
+        ContactGroup(prefs)
         BeamGroup(prefs)
         RovianGroup(prefs)
 
@@ -747,6 +748,99 @@ private fun RovianGroup(prefs: NebulaPrefs) {
                     tick++
                 }))
         }
+    }
+}
+
+/** Nebula Contact: your card, and Bump (tap phones to swap cards, hold them together to Beam photos). */
+@Composable
+private fun ContactGroup(prefs: NebulaPrefs) {
+    val p = Pal
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    val mine = remember(tick) { com.nebula.assistant.bump.NebulaContact.mine(ctx) }
+    var name by remember { mutableStateOf(mine?.name.orEmpty()) }
+    var phone by remember { mutableStateOf(mine?.phone.orEmpty()) }
+    var email by remember { mutableStateOf(mine?.email.orEmpty()) }
+    var note by remember { mutableStateOf(mine?.note.orEmpty()) }
+    var photo by remember { mutableStateOf(mine?.photo.orEmpty()) }
+    var saved by remember { mutableStateOf(false) }
+    val allowed = remember(tick) { com.nebula.assistant.bump.Bump.allowed(ctx) }
+    val btOn = remember(tick) { com.nebula.assistant.bump.Bump.bluetoothOn(ctx) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+        tick++; com.nebula.assistant.bump.Bump.refresh()
+    }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { u ->
+        if (u != null) { photo = com.nebula.assistant.bump.NebulaContact.photoFrom(ctx, u); saved = false }
+    }
+    Group("Nebula Contact", "New", p.flame) {
+        Text("Tap two phones together to swap contact cards. Hold them together instead to Beam photos straight across. Nothing is shared until you tap Share on the notch.",
+            style = MaterialTheme.typography.bodySmall, color = p.dim)
+        Keyed(tick) { Toggle("Bump to share", "Works while your phone is unlocked and the notch is on.", prefs.bumpOn) { prefs.bumpOn = it; tick++; com.nebula.assistant.bump.Bump.refresh() } }
+        if (!allowed) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Nearby devices", style = MaterialTheme.typography.bodyLarge)
+                Text("So Nebula can feel the other phone and connect to it directly.", style = MaterialTheme.typography.bodySmall, color = p.dim)
+            }
+            Spacer(Modifier.size(10.dp))
+            Btn("Allow", primary = true) { ask.launch(com.nebula.assistant.bump.Bump.permissions()) }
+        }
+        if (allowed && !btOn) Text("Turn on Bluetooth for Bump to work.", style = MaterialTheme.typography.bodySmall, color = p.flame, modifier = Modifier.padding(top = 4.dp))
+
+        SubHead("Your card")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val bmp = remember(photo) { com.nebula.assistant.bump.ContactCard("x", photo = photo).bitmap()?.asImageBitmap() }
+            Box(Modifier.size(64.dp).clip(CircleShape).background(p.bg).pressable({ pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }),
+                contentAlignment = Alignment.Center) {
+                if (bmp != null) androidx.compose.foundation.Image(bmp, "Your card photo", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                else Text("Photo", style = MaterialTheme.typography.labelMedium, color = p.dim)
+            }
+            Spacer(Modifier.size(12.dp))
+            Text(if (photo.isEmpty()) "Tap to add a photo" else "Tap to change the photo", style = MaterialTheme.typography.bodySmall, color = p.dim)
+        }
+        CardField("Name", name) { name = it; saved = false }
+        CardField("Phone", phone) { phone = it; saved = false }
+        CardField("Email", email) { email = it; saved = false }
+        CardField("Note (work, a handle…)", note) { note = it; saved = false }
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Btn(if (saved) "Saved" else "Save card", primary = !saved) {
+                if (name.isNotBlank()) { com.nebula.assistant.bump.NebulaContact.saveMine(ctx, com.nebula.assistant.bump.ContactCard(name.trim(), phone.trim(), email.trim(), note.trim(), photo)); saved = true; tick++ }
+            }
+            Spacer(Modifier.size(10.dp))
+            if (name.isBlank()) Text("Add at least your name.", style = MaterialTheme.typography.bodySmall, color = p.faint)
+        }
+
+        Text("How close", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+        val reach = listOf(-48 to "Only touching", -55 to "Normal", -62 to "A little further")
+        Keyed(tick) { ChipRow(reach.map { it.second }, reach.firstOrNull { it.first == prefs.bumpRssi }?.second) { l -> prefs.bumpRssi = reach.first { it.second == l }.first; tick++ } }
+
+        val met = remember(tick) { com.nebula.assistant.bump.NebulaContact.met(ctx) }
+        if (met.isNotEmpty()) {
+            SubHead("People you've bumped")
+            met.take(20).forEach { c ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable({ com.nebula.assistant.bump.NebulaContact.addToContacts(ctx, c) }).padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val b = remember(c.photo) { c.bitmap()?.asImageBitmap() }
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(p.bg), contentAlignment = Alignment.Center) {
+                        if (b != null) androidx.compose.foundation.Image(b, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        else Text(c.name.take(1).uppercase(), style = MaterialTheme.typography.labelLarge)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(c.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(listOf(c.phone, c.email).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { c.note }, style = MaterialTheme.typography.bodySmall, color = p.dim)
+                    }
+                    Text("Add", style = MaterialTheme.typography.labelLarge, color = p.flame)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardField(label: String, value: String, onChange: (String) -> Unit) {
+    val p = Pal
+    Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.bg).padding(14.dp)) {
+        if (value.isEmpty()) Text(label, color = p.faint, style = MaterialTheme.typography.bodyMedium)
+        BasicTextField(value, onChange, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = p.text), cursorBrush = SolidColor(p.flame), modifier = Modifier.fillMaxWidth())
     }
 }
 

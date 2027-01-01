@@ -198,6 +198,9 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         }, ContextCompat.RECEIVER_EXPORTED)
         service.getSharedPreferences("nebula", Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefListener)
         registeredDevicesAt = System.currentTimeMillis()
+        // Bump: tap phones together to swap contact cards, or hold them together to Beam photos.
+        com.nebula.assistant.beam.BeamController.init(service)
+        runCatching { com.nebula.assistant.bump.Bump.start(service) }
         audio.registerAudioDeviceCallback(deviceCallback, main)
         ContextCompat.registerReceiver(service, budsBattery, IntentFilter("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"), ContextCompat.RECEIVER_EXPORTED)
         ContextCompat.registerReceiver(service, powerReceiver, IntentFilter().apply {
@@ -309,6 +312,7 @@ class NotchController(private val service: AccessibilityService) : NotchHost {
         t == android.media.AudioDeviceInfo.TYPE_HEARING_AID
 
     fun stop() {
+        runCatching { com.nebula.assistant.bump.Bump.stop() }
         runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
         runCatching { service.unregisterReceiver(budsBattery) }
         runCatching { service.unregisterReceiver(powerReceiver) }

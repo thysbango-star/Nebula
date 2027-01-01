@@ -171,6 +171,10 @@ class NebulaPrefs(context: Context) {
     /** While the sound goes to the TV, keep the phone itself quiet. */
     var moodMutePhone: Boolean get() = bool("mood_mute_phone", true); set(v) = setBool("mood_mute_phone", v)
     var beamHaptics: Boolean get() = bool("beam_haptics", true); set(v) = setBool("beam_haptics", v)
+    /** Bump: tap phones together to swap contact cards, or hold them together to Beam photos. */
+    var bumpOn: Boolean get() = bool("bump_on", true); set(v) = setBool("bump_on", v)
+    /** How strong the other phone's signal must be to count as touching (dBm); closer to 0 = closer. */
+    var bumpRssi: Int get() = sp.getInt("bump_rssi", -55); set(v) = sp.edit().putInt("bump_rssi", v).apply()
     var beamLinkFallback: Boolean get() = bool("beam_link_fallback", true); set(v) = setBool("beam_link_fallback", v)
     var beamMaxMb: Int get() = sp.getInt("beam_max_mb", 2048); set(v) = sp.edit().putInt("beam_max_mb", v.coerceIn(10, 10240)).apply()
     var beamScanSeconds: Int get() = sp.getInt("beam_scan_s", 30); set(v) = sp.edit().putInt("beam_scan_s", v.coerceIn(10, 120)).apply()

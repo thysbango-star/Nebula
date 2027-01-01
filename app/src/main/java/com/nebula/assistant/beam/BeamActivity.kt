@@ -77,6 +77,16 @@ class BeamActivity : ComponentActivity() {
         val key = intent.getStringExtra("target").orEmpty()
         val target = BeamController.target(key)
         if (target == null) { finish(); return }
+        // Bump and hold: straight into Gallery or Capture, and what you pick goes to the phone you're holding.
+        when (intent.getStringExtra("pick")) {
+            "gallery" -> { registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+                if (uris.isEmpty()) finish() else go(target, uris.map(::itemFor)) }.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)); return }
+            "capture" -> { registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+                val d = r.data
+                val uris = buildList { d?.clipData?.let { c -> for (i in 0 until c.itemCount) add(c.getItemAt(i).uri) }; if (isEmpty()) d?.data?.let { add(it) } }
+                if (uris.isEmpty()) finish() else go(target, uris.map(::itemFor))
+            }.launch(com.nebula.assistant.bump.BumpSession.captureIntent()); return }
+        }
         setContent { Sheet(target) }
     }
 
@@ -158,6 +168,7 @@ class BeamActivity : ComponentActivity() {
                     is BeamTarget.Nebula -> "They'll be asked to accept. Encrypted, directly over your Wi-Fi."
                     BeamTarget.System -> "Opens Android sharing — Quick Share and your apps."
                     BeamTarget.Link -> "Makes a QR code for any phone or computer on the same Wi-Fi."
+                    is BeamTarget.Bump -> "Straight to the phone you're holding, encrypted."
                 }, color = Color(0xFFA9ADBB), style = TextStyle(fontSize = 13.sp), modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
                 when {
                     clip != null -> {
