@@ -34,7 +34,7 @@ object Audio {
  * Collects one spoken request: waits for speech, keeps ~400 ms before it, and stops after a
  * short pause. Adapts to the room's noise level.
  */
-class Utterance(private val maxSeconds: Int = 15, private val waitSeconds: Int = 7, private val silenceMs: Int = 900) {
+class Utterance(private val maxSeconds: Int = 15, private val waitSeconds: Int = 7, private val silenceMs: Int = 800) {
     private val buf = ShortArray(Audio.RATE * maxSeconds)
     private var n = 0
     private val pre = ArrayDeque<ShortArray>()
@@ -71,7 +71,7 @@ class Utterance(private val maxSeconds: Int = 15, private val waitSeconds: Int =
         quiet = if (r < thr * 0.8) quiet + len else 0
         // COIN dynamic endpointing: a short burst ("Send an email to… uh") is usually a mid-thought pause,
         // so give it longer before deciding you've finished. Once you've said a full phrase, the normal gap ends it.
-        val need = if (voiced < Audio.RATE * 6 / 5) silenceMs + 500 else silenceMs
+        val need = if (voiced < Audio.RATE * 6 / 5) silenceMs + 400 else silenceMs
         if (quiet >= Audio.RATE * need / 1000 || n >= buf.size) done = true
         return done
     }

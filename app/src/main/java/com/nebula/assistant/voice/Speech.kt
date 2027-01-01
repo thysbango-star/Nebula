@@ -6,7 +6,11 @@ import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.nebula.assistant.data.NebulaPrefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -128,29 +132,54 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    fun stop() { stopped = true; runCatching { player?.stop() }; player?.release(); player = null; tts?.stop() }
-    fun release() { stop(); tts?.shutdown(); tts = null }
+    fun stop() { stopped = true; forgetWarm(); runCatching { player?.stop() }; player?.release(); player = null; tts?.stop() }
+    fun release() { stop(); tts?.shutdown(); tts = null; warmScope.cancel() }
+
+    /** The voice for the reply's first sentence, made while the rest of the reply is still being written. */
+    private val warm = java.util.concurrent.ConcurrentHashMap<String, Deferred<Pair<ByteArray, String>?>>()
+    private val warmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun engineNow() = prefs.voiceEngine.let { if (it == "eleven" && prefs.elevenKey.isBlank()) "gemini" else it }
+
+    /** Starts making the voice for [sentence] now, so speaking can begin the moment the answer is ready. Once per reply. */
+    fun prewarm(sentence: String) {
+        val s = sentence.trim()
+        if (s.length < 8 || warm.isNotEmpty()) return
+        val engine = engineNow()
+        val make: (String) -> Pair<ByteArray, String>? = when (engine) {
+            "eleven" -> this::elevenChunk
+            "gemini" -> this::geminiChunk
+            else -> return
+        }
+        warm["$engine|$s"] = warmScope.async { runCatching { make(s) }.getOrNull() }
+    }
+
+    private fun forgetWarm() { warm.values.forEach { it.cancel() }; warm.clear() }
 
     /** Speaks [text]; [onLevel] gets a gentle 0..1 pulse for animations. Returns when finished. */
     suspend fun speak(text: String, onLevel: (Float) -> Unit = {}) {
         stopped = false; saying = ""
         if (text.isBlank()) return
         // Nebula's voice: ElevenLabs when its key is set (Gemini's voice otherwise, and as the backup).
-        val engine = prefs.voiceEngine.let { if (it == "eleven" && prefs.elevenKey.isBlank()) "gemini" else it }
-        val ok = when (engine) {
-            "eleven" -> cloud(text, onLevel) { elevenChunk(it) } || (prefs.geminiKey.isNotBlank() && cloud(text, onLevel) { geminiChunk(it) })
-            "gemini" -> cloud(text, onLevel) { geminiChunk(it) }
-            "eleven" -> cloud(text, onLevel) { elevenChunk(it) }
-            else -> false
-        }
-        if (!ok && !stopped) system(text)
+        val engine = engineNow()
+        try {
+            val ok = when (engine) {
+                "eleven" -> cloud(text, onLevel, "eleven") { elevenChunk(it) } || (prefs.geminiKey.isNotBlank() && cloud(text, onLevel, "gemini") { geminiChunk(it) })
+                "gemini" -> cloud(text, onLevel, "gemini") { geminiChunk(it) }
+                else -> false
+            }
+            if (!ok && !stopped) system(text)
+        } finally { forgetWarm() }
     }
 
-    private suspend fun cloud(text: String, onLevel: (Float) -> Unit, fetch: suspend (String) -> Pair<ByteArray, String>?): Boolean {
-        val chunks = chunk(text, 420)
+    private suspend fun cloud(text: String, onLevel: (Float) -> Unit, engine: String, fetch: suspend (String) -> Pair<ByteArray, String>?): Boolean {
+        // The first sentence on its own: a short clip is made in a second, so Nebula starts talking sooner.
+        val chunks = speechChunks(text)
+        if (chunks.isEmpty()) return true
         // Fetch the next chunk while the current one plays, so there's no gap.
         // Network calls must never run on the main thread (Android refuses them, and we'd fall back to the phone voice).
-        var next: Pair<ByteArray, String>? = withContext(Dispatchers.IO) { fetch(chunks.first()) } ?: return false
+        val ready = warm.remove("$engine|${chunks.first()}")?.let { runCatching { it.await() }.getOrNull() }
+        var next: Pair<ByteArray, String>? = ready ?: withContext(Dispatchers.IO) { fetch(chunks.first()) } ?: return false
         for (i in chunks.indices) {
             if (stopped) return true
             val cur = next ?: return i > 0
@@ -318,6 +347,29 @@ class Speaker(private val context: Context) : TextToSpeech.OnInitListener {
     }
 
     companion object {
+        private val SENTENCE_END = Regex("(?<=[.!?])\\s+")
+
+        /** The first sentence alone (when it's under 200 characters), then the rest in pieces under 320 characters. */
+        fun speechChunks(text: String): List<String> {
+            val t = text.trim()
+            if (t.isEmpty()) return emptyList()
+            val cut = SENTENCE_END.find(t)?.range?.first ?: return chunk(t, 320)
+            if (cut < 2 || cut > 200) return chunk(t, 320)
+            val rest = t.substring(cut).trim()
+            return listOf(t.substring(0, cut).trim()) + if (rest.isEmpty()) emptyList() else chunk(rest, 320)
+        }
+
+        /**
+         * The first sentence of a reply that is still streaming in, once it's finished and more text has started after
+         * it (a lone "Let me check." before a tool runs isn't worth voicing early). Matches [speechChunks]' first piece.
+         */
+        fun firstSentence(draft: String): String? {
+            val t = draft.trim()
+            val m = SENTENCE_END.find(t) ?: return null
+            if (m.range.first < 2 || m.range.first > 200 || m.range.last + 1 >= t.length) return null
+            return t.substring(0, m.range.first).trim()
+        }
+
         /** Splits into sentence-sized pieces under [max] characters. */
         fun chunk(text: String, max: Int): List<String> {
             val out = mutableListOf<String>()

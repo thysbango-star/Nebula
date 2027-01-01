@@ -198,6 +198,11 @@ class TaskEngine private constructor(private val context: Context) {
             androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
         }.getOrDefault(false)
         if (nebulaOnScreen) return
+        // Spoken turns: only when you point at the screen ("what's this?", "reply to her"). The AI can still look when
+        // it needs to, with its look and read_screen tools, so everything else answers without the wait.
+        val voice = run.conversationId in spoken
+        val asked = Store.conversation(run.conversationId)?.messages?.lastOrNull { it.role == "user" }?.text.orEmpty()
+        if (voice && !POINTS_AT_SCREEN.containsMatchIn(asked)) return
         setActivity(run.conversationId, "Looking at your screen…")
         val img = runCatching { ax.screenshotJpeg() }.getOrNull() ?: return
         // A look is a nice extra, never a reason to wait: if the picture model hasn't answered in 6 s, answer without it.
@@ -208,7 +213,7 @@ class TaskEngine private constructor(private val context: Context) {
                     "all important text (names, messages, numbers, prices, questions), and anything the user is likely asking about. Be concise but complete.", img)
             }.getOrNull()
         }
-        val seen = kotlinx.coroutines.withTimeoutOrNull(6_000) { look.await() }
+        val seen = kotlinx.coroutines.withTimeoutOrNull(if (voice) 3_500L else 6_000L) { look.await() }
             ?.takeIf { it.isNotBlank() && !it.startsWith("Vision isn't available") }
         if (seen == null) { look.cancel(); setActivity(run.conversationId, "Thinking…"); return }
         // Attach it to the user's latest message so the AI reads it as context, not as a request.
@@ -242,7 +247,7 @@ class TaskEngine private constructor(private val context: Context) {
             // Spoken turns always use the fast model: a voice reply should start in seconds.
             val cat = if (run.conversationId in spoken && !hasImage) com.nebula.assistant.rovian.Category.FAST
                 else com.nebula.assistant.rovian.Router.route(lastUser?.text.orEmpty(), hasImage, prefs)
-            val out = com.nebula.assistant.rovian.Stream.routed(cat, prefs, run.messages, ToolDefs.all,
+            val out = com.nebula.assistant.rovian.Stream.routed(cat, prefs, run.messages, ToolDefs.all, quick = run.conversationId in spoken,
                 onModel = { m -> com.nebula.assistant.rovian.Coin.setModel("${m.provider.label} · ${com.nebula.assistant.rovian.Router.describe(cat)}") },
                 onText = { t ->
                     com.nebula.assistant.rovian.Coin.set(com.nebula.assistant.rovian.CoinState.RESPONDING)
@@ -607,6 +612,8 @@ ${if (voice) com.nebula.assistant.rovian.Coin.VOICE else ""}
     companion object {
         private const val MAX_TURNS = 45
         private val STOP_WORDS = Regex("^(stop|cancel|nevermind|never mind|abort|quit)[.! ]*$", RegexOption.IGNORE_CASE)
+        /** Words that point at what's on the screen, so a spoken turn knows to look first. */
+        private val POINTS_AT_SCREEN = Regex("\\b(this|these|screen|reply|respond|read (it|this|that)( out)?|what am i (looking at|seeing)|on my (phone|display)|level)\\b", RegexOption.IGNORE_CASE)
         @Volatile private var instance: TaskEngine? = null
         fun get(context: Context): TaskEngine = instance ?: synchronized(this) {
             instance ?: TaskEngine(context.applicationContext).also { instance = it }

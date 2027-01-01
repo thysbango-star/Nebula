@@ -150,7 +150,15 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                     VoiceState.update { it.copy(phase = VoiceState.Phase.DONE, level = 0f) }
                     quietEnd = true; break
                 }
-                val reply = brain.respond(input)
+                // While the answer streams in, its first sentence's voice is already being made.
+                val warmer = if (prefs.speakReplies) scope.launch {
+                    com.nebula.assistant.rovian.Coin.draft.collect { drafts ->
+                        val conv = AgentBrain.focusConversationId ?: return@collect
+                        val first = Speaker.firstSentence(drafts[conv] ?: return@collect) ?: return@collect
+                        speaker.prewarm(Names.forSpeech(prefs, first))
+                    }
+                } else null
+                val reply = try { brain.respond(input) } finally { warmer?.cancel() }
                 VoiceState.update { it.copy(phase = VoiceState.Phase.SPEAKING, reply = reply.text, sources = reply.sources, taskId = reply.taskId) }
                 if (prefs.speakReplies) {
                     lastSpoken = Names.forSpeech(prefs, reply.text)

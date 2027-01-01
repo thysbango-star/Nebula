@@ -149,7 +149,7 @@ object Stream {
      * Streams a chat completion. [onText] gets the reply text as it grows. Tool calls are assembled from their deltas.
      * Cancelling the coroutine closes the connection, so the provider stops generating.
      */
-    suspend fun chat(m: ModelEntry, key: String, messages: JSONArray, tools: JSONArray?, onText: (String) -> Unit, cat: Category = Category.FAST): Out = withContext(Dispatchers.IO) {
+    suspend fun chat(m: ModelEntry, key: String, messages: JSONArray, tools: JSONArray?, onText: (String) -> Unit, cat: Category = Category.FAST, quick: Boolean = false): Out = withContext(Dispatchers.IO) {
         val body = JSONObject().put("model", m.id).put("messages", messages).put("stream", true)
         // Light thinking for quick answers and voice; Groq thinks a little more for reasoning and code.
         if (m.id == "gemini-3.8-flash") body.put("reasoning_effort", "low")
@@ -161,7 +161,7 @@ object Stream {
             // Groq streams within a second or two, so a silent Groq is a stuck one: give up on it soon enough that
             // the next provider still has time inside the voice minute.
             val groq = m.provider == Provider.GROQ
-            requestMethod = "POST"; doOutput = true; connectTimeout = if (groq) 8_000 else 12_000; readTimeout = if (groq) 20_000 else 35_000
+            requestMethod = "POST"; doOutput = true; connectTimeout = if (groq) 8_000 else 12_000; readTimeout = if (groq) (if (quick) 10_000 else 20_000) else (if (quick) 20_000 else 35_000)
             setRequestProperty("Authorization", "Bearer $key"); setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "text/event-stream")
         }
@@ -216,7 +216,7 @@ object Stream {
      * Tries each model for the category in order. A provider that fails (down, bad key, model retired) falls through
      * to the next instead of leaving the chat loading. Rate limits on the last option are reported, not hidden.
      */
-    suspend fun routed(cat: Category, prefs: NebulaPrefs, messages: JSONArray, tools: JSONArray?, onModel: (ModelEntry) -> Unit, onText: (String) -> Unit): Out {
+    suspend fun routed(cat: Category, prefs: NebulaPrefs, messages: JSONArray, tools: JSONArray?, quick: Boolean = false, onModel: (ModelEntry) -> Unit, onText: (String) -> Unit): Out {
         val list = Registry.candidates(cat, prefs).ifEmpty { Registry.candidates(Category.FAST, prefs) }
         if (list.isEmpty()) throw Failed(401, "No AI key yet. Add your Groq key in Settings.")
         var last: Exception? = null
@@ -229,7 +229,7 @@ object Stream {
             var msgs = messages
             var slimmed = false
             while (true) {
-                try { return chat(m, Registry.keyFor(m.provider, prefs), msgs, tools, onText, cat) }
+                try { return chat(m, Registry.keyFor(m.provider, prefs), msgs, tools, onText, cat, quick) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Failed) {
                     last = e
@@ -239,8 +239,10 @@ object Stream {
                     // Groq's free plan counts tokens per minute and says how long to wait. A short wait keeps the brain on
                     // Groq instead of handing over; with nowhere else to go, one short wait anyway. Never minutes.
                     val wait = e.retryAfter
-                    if (e.code == 429 && waits < 1 && ((wait != null && wait <= 12.0) || i == list.lastIndex)) {
-                        waits++; kotlinx.coroutines.delay(((wait ?: 3.0).coerceIn(1.0, 12.0) * 1000).toLong()); continue
+                    // Spoken turns can't sit through that: they move straight on, and wait (at most 4 s) only on the last option.
+                    val longest = if (quick) 4.0 else 12.0
+                    if (e.code == 429 && waits < 1 && ((!quick && wait != null && wait <= 12.0) || i == list.lastIndex)) {
+                        waits++; kotlinx.coroutines.delay(((wait ?: 3.0).coerceIn(1.0, longest) * 1000).toLong()); continue
                     }
                     // Too big for the per-minute allowance: send a slimmer copy once before giving up on this provider.
                     if (e.code == 413 && !slimmed) { slimmed = true; msgs = slim(msgs); continue }
